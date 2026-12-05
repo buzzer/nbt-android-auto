@@ -27,7 +27,9 @@ Reference implementation: `src/idrive/reboot/nbt_reset.c` (C, sends UDS `11 01` 
 `installer/nbt_aa_installer.py` (`find_gateway`). A non-destructive probe that reuses this framing is
 `scripts/nbt_ssh_probe.py` (see below).
 
-Default SSH state on a stock unit: **ports 22 and 31 are closed** (confirmed on the F11 in issue #49).
+Default SSH state on a stock unit: **ports 22 and 31 are closed** (confirmed on the F11 in issue #49). After the
+HU Tool USB method, SSH comes up on **port 31**, and the SSH server is `OpenSSH_5.2 QNX_Secure_Shell` (issue #58) —
+so legacy `HostKeyAlgorithms=+ssh-rsa` / `MACs=+hmac-sha1` and `ssh -p 31` are required.
 
 ## Methods evaluated
 
@@ -43,14 +45,15 @@ of this exact car, issue #49 reports that **no dedicated SSH job exists in `_DEV
 does not work here. Still worth a zero-risk check: load the HU PRG and run `status_ssh` / list the jobs before writing
 anything. Step-by-step: [SSH-TOOL32.md](SSH-TOOL32.md).
 
-### C. USB BIN method (HU Tool 2.6) — free, most promising lead
-Issue #49 author generated `UPD01234.bin` with **HU Tool 2.6** on a FAT32/MBR stick, which iDrive recognizes. The menu
-software update says *"Operation currently not available"* — but a commenter reports the actual trick:
+### C. USB BIN method (HU Tool 2.6) — free, VERIFIED on the same car
+Generate `UPD01234.bin` with **HU Tool 2.6** (Patching → NBT-SSH), put it on a **FAT32/MBR** stick, insert it in the
+armrest USB port, run the menu software update (expect *"Operation currently not available"*), then either leave the
+stick in over a sleep cycle or reboot with it inserted. Result on the matching F11 (issue #58): **port 31 opens**
+(port 22 stays closed), root login works. Step-by-step: [SSH-HU-TOOL.md](SSH-HU-TOOL.md).
 
-> **Leave the flash drive in the NBT and reboot with it inserted; this opens port 31.**
-
-Port 31 is the relevant SSH/debug port here (not 22). **Not yet verified by us** — this is the top free candidate to
-try, together with the ZGW reset (never `shutdown`).
+Important: SSH then lives on **port 31**, not 22 — use `ssh -p 31 …`, and the installer's custom-SSH-port option.
+Warning: cracked HU Tool builds have reportedly bricked head units and one mirror carried malware — verify the tool
+before use. This is the top free candidate for this firmware.
 
 ### D. Custom HSFZ/UDS script — blocked on the SecurityAccess key
 The transport is fully understood (section above) and easy to script in Python. The blocker is the **SecurityAccess
@@ -73,8 +76,9 @@ backup/restore and as a recode fallback.
    TCP scan of ports 22 / 23 / 31 on the NBT. Establishes the baseline and proves the diag channel.
 2. **Check Tool32** `status_ssh` and the HU job list (method B) — step-by-step in [SSH-TOOL32.md](SSH-TOOL32.md). If a
    working SSH job exists, done — free.
-3. **Try the USB BIN method** (method C): HU Tool 2.6 → `UPD…bin` on FAT32/MBR → reboot NBT with the stick inserted →
-   re-run the probe; watch for port 31 opening.
+3. **Try the USB BIN method** (method C, verified on this exact car in #58): HU Tool 2.6 → `UPD…bin` on FAT32/MBR →
+   sleep cycle or reboot with the stick inserted → re-run the probe; watch for **port 31** opening. Step-by-step:
+   [SSH-HU-TOOL.md](SSH-HU-TOOL.md).
 4. If both fail: **FeatureInstaller / flashxcode** (method A), or the UART route (method E).
 
 Track the upstream discussion in
@@ -87,6 +91,31 @@ Track the upstream discussion in
   update says "Operation currently not available"; **no SSH job found in `_DEV_UDS.prg`**.
 - Comments: pay ~$21 at flashxcode then use the tool (worked for one user); **reboot with the USB stick inserted to
   open port 31**; an unrelated HiCar request.
+
+## Data backup and inspection (the main point of this test)
+
+Once SSH root is up, the goal here is to **back up and inspect the old NBT's data**, not to change the system. What
+worked on the matching F11 (issue #58), and the pitfalls:
+
+- **No tar/bzip2:** an on-device `tar` failed with `libbz2.so.1` missing. **SFTP** also failed
+  (`subsystem request failed on channel 0`).
+- **What worked:** plain **SSH exec channels + `cat`** for binary-safe file reads, driven by a small script that reads
+  each file under `/var/opt/hmi/data/rw/`, checks sizes, re-reads to compare, and records **SHA-256** per file. Result:
+  55 files, ~990 KB — a verified **file-level** backup (not a full disk/firmware image).
+- **Auth timeout:** use `auth_timeout=60` (paramiko); the project installer already does.
+- **Scope:** read-only copy and checksum. No `SYS_DEBUG` / persistent-SSH changes were made.
+
+A dedicated read-only backup/inspection helper (SSH exec + `cat` + SHA-256, no SFTP/tar) is a natural companion to
+`scripts/nbt_ssh_probe.py` — see the review brief [SSH-TEST-PLAN-OPUS55.md](SSH-TEST-PLAN-OPUS55.md).
+
+## Issue #58 summary (upstream, verified success, same car)
+
+- Same car as #49 (F11 530d xDrive LCI 2014, original HU_NBT, `NBT_O16255A`), installer 2026.11.28, iPhone, €0 cost.
+- SSH obtained via the HU Tool 2.6 USB-BIN method → **port 31 open**, root shell confirmed (`uid=0`).
+- Verified file-level HMI backup via SSH `cat` (tar/sftp unavailable). Installer wrote 27 payload files; CarPlay,
+  Waze and Spotify work.
+- Gotchas: the **FA code 6NR** (plus 6NH) must be coded in E-Sys for the menu entry to appear; cracked HU Tool can
+  brick the HU / one mirror had malware; first iPhone connect froze once and recovered on retry.
 
 ## Safety
 
