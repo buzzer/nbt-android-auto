@@ -15,6 +15,10 @@ known_hosts
 *.zip
 *.log
 
+# NBT data backups (private car data, written by scripts/nbt_data_backup.py)
+/nbt-backup-*/
+/nbt-backup/
+
 # Python
 __pycache__/
 *.pyc

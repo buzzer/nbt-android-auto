@@ -29,6 +29,8 @@ autorisierten Eigen-Tests.
 - `docs/SSH-HU-TOOL.md` — Schritt-für-Schritt HU Tool 2.6 USB-BIN (Methode C, auf baugleichem Auto verifiziert).
 - `scripts/nbt_ssh_probe.py` — zerstörungsfreies Recon-Skript (HSFZ-Discovery, TesterPresent, Portscan 22/23/31,
   `--json`, `--scan-gateway`).
+- `scripts/nbt_data_backup.py` — zerstörungsfreier Backup-/Sichtungs-Helfer (SSH exec + `cat`, SHA-256-Manifest,
+  Port 31, `--list-only`); spiegelt den Verbindungs-/Exec-Code des Installers.
 - Referenz-Implementierung HSFZ: `src/idrive/reboot/nbt_reset.c`, `installer/nbt_aa_installer.py`.
 - Upstream-Belege: Issues [#49](https://github.com/JayJay3071/nbt-android-auto/issues/49) (gleiches Auto, SSH-Job im
   `_DEV_UDS.prg` fehlt) und [#58](https://github.com/JayJay3071/nbt-android-auto/issues/58) (gleiches Auto,
@@ -41,13 +43,13 @@ autorisierten Eigen-Tests.
 2. **Vollständigkeit/Lücken** gegen den engen Testzweck: Deckt der Plan beide Ziele (Aktivierung testen + Daten sichern
    & sichten) sauber ab? Fehlt eine **Recovery-Prozedur**? Fehlt eine klare **Vorher-/Nachher-Baseline** (Portscan,
    `--json`-Vergleich)?
-3. **Datensicherung schärfen:** Bewertung des Backup-Ansatzes aus #58 (SSH exec + `cat`, keine SFTP/tar, SHA-256).
-   Vorschlag für ein **zerstörungsfreies Backup-/Sichtungs-Helfer-Skript** als Companion zu `nbt_ssh_probe.py`:
-   - liest rekursiv `/var/opt/hmi/data/rw/` nur lesend,
-   - binär-sicher über SSH-exec/`cat` (kein SFTP, kein tar/bzip2),
-   - Größen- und Doppel-Lesevergleich, SHA-256 je Datei, Manifest-Ausgabe,
-   - `auth_timeout=60`, Legacy-Algorithmen, konfigurierbarer Port (Default 31).
-   Opus 5.5 soll Schnittstelle, Grenzfälle und sinnvolle Default-Pfade vorschlagen (noch nicht zwingend implementieren).
+3. **Datensicherung prüfen:** `scripts/nbt_data_backup.py` existiert bereits (SSH exec + `cat`, rekursiv über
+   `/var/opt/hmi/data/rw/`, Größen-/Doppel-Lesevergleich, SHA-256, `manifest.json`, `auth_timeout=60`, Port 31,
+   `--list-only`). Opus 5.5 soll es gegen den #58-Ansatz bewerten und Grenzfälle prüfen:
+   - Datei-Auflistung nur über `ls` (das NBT-Build hat evtl. kein `find`) — ist die Rekursion robust? Dateinamen mit
+     Sonderzeichen/Zeilenumbrüchen? Symlinks/Gerätedateien unter `rw/`?
+   - Speicher: `run()` puffert ganze Dateien im RAM — reicht das Größenlimit? Streaming nötig?
+   - Fehlerpfade (Timeout vs. Rechte vs. Nicht-lesbar), Wiederaufnahme, Vollständigkeits-Check gegen `wc -c`.
 4. **Skript-Review** `nbt_ssh_probe.py`: Korrektheit der HSFZ-Frames gegen `nbt_reset.c`, Timeout-/Fehlerpfade,
    sinnvolle zusätzliche zerstörungsfreie Checks (z. B. SSH-Banner lesen ohne Login), Portliste.
 5. **Risiken/Leitplanken**: prüfen, dass jede Methode zuerst zerstörungsfrei ist, das `shutdown`-Verbot überall klar

@@ -105,8 +105,14 @@ worked on the matching F11 (issue #58), and the pitfalls:
 - **Auth timeout:** use `auth_timeout=60` (paramiko); the project installer already does.
 - **Scope:** read-only copy and checksum. No `SYS_DEBUG` / persistent-SSH changes were made.
 
-A dedicated read-only backup/inspection helper (SSH exec + `cat` + SHA-256, no SFTP/tar) is a natural companion to
-`scripts/nbt_ssh_probe.py` — see the review brief [SSH-TEST-PLAN-OPUS55.md](SSH-TEST-PLAN-OPUS55.md).
+A dedicated read-only backup/inspection helper is `scripts/nbt_data_backup.py` (SSH exec + `cat` + SHA-256, no
+SFTP/tar; defaults to port 31 and `/var/opt/hmi/data/rw/`; `--list-only` surveys first). It is the companion to
+`scripts/nbt_ssh_probe.py`. Example:
+
+```
+python3 scripts/nbt_data_backup.py --list-only        # survey what is there, download nothing
+python3 scripts/nbt_data_backup.py --out ./nbt-backup # read, verify (double read), SHA-256, manifest.json
+```
 
 ## Issue #58 summary (upstream, verified success, same car)
 
