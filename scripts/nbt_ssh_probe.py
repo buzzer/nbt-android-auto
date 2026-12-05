@@ -17,11 +17,14 @@ Usage:
     python3 scripts/nbt_ssh_probe.py                     # NBT at 169.254.199.99, discover the gateway
     python3 scripts/nbt_ssh_probe.py --nbt 169.254.199.99 --gateway 169.254.199.98
     python3 scripts/nbt_ssh_probe.py --ports 22,23,31    # override the scanned ports
+    python3 scripts/nbt_ssh_probe.py --scan-gateway      # scan the SSH/debug ports on the gateway too
+    python3 scripts/nbt_ssh_probe.py --json              # machine-readable output for comparison runs
 
 Requires only the Python standard library.
 """
 
 import argparse
+import json
 import socket
 import struct
 import sys
@@ -87,10 +90,10 @@ def _recv_exact(sock, n):
 
 
 def tester_present(gateway, timeout=5.0):
-    """Send UDS TesterPresent (3E 00) to the head unit through the gateway and report the result.
+    """Send UDS TesterPresent (3E 00) to the head unit through the gateway.
 
     Read-only: TesterPresent asks nothing and changes nothing. A positive response (7E) confirms the HSFZ diagnostic
-    channel to ECU 0x63 is alive. Frame layout matches nbt_reset.c.
+    channel to ECU 0x63 is alive. Frame layout matches nbt_reset.c. Returns a dict {result, message}.
     """
     uds = bytes([0x3E, 0x00])
     payload = bytes([TESTER, HU]) + uds
@@ -98,29 +101,29 @@ def tester_present(gateway, timeout=5.0):
     try:
         sock = socket.create_connection((gateway, HSFZ_DIAG_PORT), timeout=timeout)
     except OSError as exc:
-        return "  diag channel: cannot connect to %s:%d (%s)" % (gateway, HSFZ_DIAG_PORT, exc)
+        return {"result": "no_connect", "message": "cannot connect to %s:%d (%s)" % (gateway, HSFZ_DIAG_PORT, exc)}
     try:
         sock.settimeout(timeout)
         sock.sendall(frame)
         for _ in range(8):
             hdr = _recv_exact(sock, 6)
             if hdr is None:
-                return "  diag channel: no answer from the gateway"
+                return {"result": "no_answer", "message": "no answer from the gateway"}
             length, ctrl = struct.unpack(">IH", hdr)
             if length < 2 or length > 4096:
-                return "  diag channel: unexpected frame length %d" % length
+                return {"result": "bad_frame", "message": "unexpected frame length %d" % length}
             body = _recv_exact(sock, length)
             if body is None:
-                return "  diag channel: short frame"
+                return {"result": "bad_frame", "message": "short frame"}
             if ctrl == 0x0002:  # the gateway's ack of our request
                 continue
             resp = body[2:]  # skip source/target addresses
             if resp[:1] == b"\x7e":
-                return "  diag channel: OK (TesterPresent answered 7E) -> HSFZ to ECU 0x63 works"
+                return {"result": "ok", "message": "OK (TesterPresent answered 7E) -> HSFZ to ECU 0x63 works"}
             if resp[:2] == b"\x7f\x3e" and resp[2:3] == b"\x78":  # responsePending
                 continue
-            return "  diag channel: unexpected UDS response %s" % resp.hex(" ")
-        return "  diag channel: no final answer"
+            return {"result": "uds_error", "message": "unexpected UDS response %s" % resp.hex(" ")}
+        return {"result": "no_answer", "message": "no final answer"}
     finally:
         sock.close()
 
@@ -143,12 +146,22 @@ def scan_ports(host, ports, timeout=2.0):
     return result
 
 
+def _fmt_scan(host, scan, ports):
+    lines = []
+    for port in ports:
+        name = PORT_NAMES.get(port, "")
+        lines.append("  port %-5d %-16s %s" % (port, "(%s)" % name if name else "", scan[port]))
+    return lines
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Non-destructive SSH-activation recon for the original HU_NBT.")
     parser.add_argument("--nbt", default=DEFAULT_NBT, help="head unit IP (default %s)" % DEFAULT_NBT)
     parser.add_argument("--gateway", default=None, help="gateway (ZGW) IP; discovered via HSFZ if omitted")
     parser.add_argument("--ports", default=None, help="comma-separated TCP ports to scan (default 22,23,31)")
+    parser.add_argument("--scan-gateway", action="store_true", help="scan the same SSH/debug ports on the gateway too")
     parser.add_argument("--no-diag", action="store_true", help="skip the HSFZ TesterPresent channel check")
+    parser.add_argument("--json", action="store_true", help="print a machine-readable JSON report")
     args = parser.parse_args(argv)
 
     ports = DEFAULT_PORTS
@@ -158,35 +171,66 @@ def main(argv=None):
         except ValueError:
             parser.error("--ports must be a comma-separated list of integers")
 
+    # gateway discovery
+    if args.gateway:
+        gateway, gateway_source = args.gateway, "given"
+    else:
+        gateway, gateway_source = discover_gateway(args.nbt), "discovered"
+
+    # diagnostic channel check
+    diag = None
+    if not args.no_diag and gateway:
+        diag = tester_present(gateway)
+
+    # port scans
+    nbt_scan = scan_ports(args.nbt, ports)
+    gateway_scan = scan_ports(gateway, ports) if (args.scan_gateway and gateway) else None
+
+    open_ssh = [p for p in ports if nbt_scan.get(p) == "open" and p in (22, 31)]
+    ssh_open = bool(open_ssh)
+
+    report = {
+        "nbt": args.nbt,
+        "gateway": gateway,
+        "gateway_source": gateway_source if gateway else None,
+        "ports": list(ports),
+        "diag": diag,
+        "nbt_scan": nbt_scan,
+        "gateway_scan": gateway_scan,
+        "ssh_open": ssh_open,
+        "ssh_open_ports": open_ssh,
+    }
+
+    if args.json:
+        print(json.dumps(report, indent=2))
+        return 0
+
     print("NBT SSH probe - read-only, changes nothing on the car")
     print("head unit: %s" % args.nbt)
 
     print("\n[1] gateway discovery (HSFZ UDP %d)" % HSFZ_DISC_PORT)
-    gateway = args.gateway
-    if gateway:
+    if gateway and gateway_source == "given":
         print("  using the given gateway %s" % gateway)
     else:
-        gateway = discover_gateway(args.nbt)
         print("  gateway: %s" % (gateway if gateway else "not found (pass --gateway <ip>)"))
 
     if not args.no_diag:
         print("\n[2] diagnostic channel (HSFZ TCP %d -> ECU 0x%02X)" % (HSFZ_DIAG_PORT, HU))
-        if gateway:
-            print(tester_present(gateway))
-        else:
-            print("  skipped: no gateway address")
+        print("  " + (diag["message"] if diag else "skipped: no gateway address"))
 
-    print("\n[3] SSH/debug port scan on %s" % args.nbt)
-    scan = scan_ports(args.nbt, ports)
-    for port in ports:
-        name = PORT_NAMES.get(port, "")
-        print("  port %-5d %-14s %s" % (port, "(%s)" % name if name else "", scan[port]))
+    print("\n[3] SSH/debug port scan on the head unit %s" % args.nbt)
+    for line in _fmt_scan(args.nbt, nbt_scan, ports):
+        print(line)
 
-    open_ssh = [p for p in ports if scan.get(p) == "open" and p in (22, 31)]
+    if gateway_scan is not None:
+        print("\n[3b] SSH/debug port scan on the gateway %s" % gateway)
+        for line in _fmt_scan(gateway, gateway_scan, ports):
+            print(line)
+
     print("\nresult: %s" % (
         "SSH appears OPEN on port(s) %s - try: ssh root@%s" % (
             ", ".join(str(p) for p in open_ssh), args.nbt)
-        if open_ssh else
+        if ssh_open else
         "SSH still closed - follow docs/SSH-ACTIVATION.md (Tool32 / HU Tool 2.6 USB BIN / FeatureInstaller)"))
     return 0
 

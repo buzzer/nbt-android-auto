@@ -41,7 +41,7 @@ On older NBT levels, Tool32 exposes `status_ssh` / `steuern_ssh_aktivieren` / `s
 SGBD, and SSH is closed again with `steuern_routine` + argument `TELNET_ZUGANG_AUS`. **But** on the 2022-era firmware
 of this exact car, issue #49 reports that **no dedicated SSH job exists in `_DEV_UDS.prg`**. So this route probably
 does not work here. Still worth a zero-risk check: load the HU PRG and run `status_ssh` / list the jobs before writing
-anything.
+anything. Step-by-step: [SSH-TOOL32.md](SSH-TOOL32.md).
 
 ### C. USB BIN method (HU Tool 2.6) — free, most promising lead
 Issue #49 author generated `UPD01234.bin` with **HU Tool 2.6** on a FAT32/MBR stick, which iDrive recognizes. The menu
@@ -71,7 +71,8 @@ backup/restore and as a recode fallback.
 
 1. **Zero-risk recon first:** run `scripts/nbt_ssh_probe.py` — HSFZ discovery, a TesterPresent to ECU `0x63`, and a
    TCP scan of ports 22 / 23 / 31 on the NBT. Establishes the baseline and proves the diag channel.
-2. **Check Tool32** `status_ssh` and the HU job list (method B). If a working SSH job exists, done — free.
+2. **Check Tool32** `status_ssh` and the HU job list (method B) — step-by-step in [SSH-TOOL32.md](SSH-TOOL32.md). If a
+   working SSH job exists, done — free.
 3. **Try the USB BIN method** (method C): HU Tool 2.6 → `UPD…bin` on FAT32/MBR → reboot NBT with the stick inserted →
    re-run the probe; watch for port 31 opening.
 4. If both fail: **FeatureInstaller / flashxcode** (method A), or the UART route (method E).
