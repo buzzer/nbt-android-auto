@@ -62,27 +62,113 @@ The transport is fully understood (section above) and easy to script in Python. 
 publicly documented, which is why FeatureInstaller (which ships the key) remains the common path. A non-destructive
 reconnaissance script is still useful and safe — see `scripts/nbt_ssh_probe.py`.
 
-### E. Serial console (UART) on the Jacinto board — invasive fallback
-Open the case, attach a USB-serial adapter to the debug UART, set the debug/SSH flag from the shell. Independent of
-diagnostic security but requires disassembly (warranty, risk). Only if A–C fail.
+### E. Serial console (UART) on the Jacinto board — invasive fallback, but free and key-independent
+Open the case and attach a USB-serial adapter (**115200 bps, 8N1, no flow control**) to the debug UART (RX/TX/GND).
+From the unit's own `syset` configuration shell you set the debug flag and reboot — no SecurityAccess key, no paid
+tool, no HU Tool. The flag on the **original NBT** is `SYS_DEBUG` (community reports: `sysetshell` → `connect` →
+`login …` → `setk SYS_DEBUG=0x01` → `store` → `exit`, then reboot; NBT Evo uses `sysetshellevo` and a different
+value, out of scope here). The login name and the root password are **not** reproduced in this repo (see "Credentials"
+below).
+
+This is the only genuinely free route that does **not** depend on either the HU Tool or the SecurityAccess key, so it
+is the fallback when B and C fail. The cost is disassembly (warranty/risk) and finding the UART pads. Reports in the
+same community threads are mixed: some units came up fine, others boot-looped or showed *"NO SIGNAL"* after the change,
+and at least one needed EEMC re-flashing — treat it as the last resort, after the Phase 0 coding backup, and do not
+run `shutdown` (reboot only via the ZGW reset or the sleep cycle). Only if A–C fail.
 
 ### F. E-Sys / FDL — not applicable for the unlock itself
 E-Sys has no SSH-enable job; FDL only changes NCD parameters, not sshd. E-Sys is used here only for the coding
 backup/restore and as a recode fallback.
 
-## Recommended order for this car
+### Are there other free routes? (research, 2026-12)
+A fresh search of the community sources turned up **no fourth mechanism** for the original NBT beyond the ones above.
+What exists maps onto B/C/E:
+- **Tool32 `steuern_ssh_aktivieren`** (method B): widely cited, but for the original NBT it needs a **Level-5 /
+  SecurityAccess key**; a PRG-only route over OBD is reported as *"not possible … requires handshake with the unit
+  using a level 5 key"*. On the 2022 firmware the job is missing anyway (#49).
+- **UART `syset` / `SYS_DEBUG`** (method E): the one route that needs **neither** the HU Tool **nor** a paid key —
+  only a USB-serial adapter and disassembly. Details folded into method E above.
+- **FeatureInstaller / flashxcode / TurboCode** (method A): all **paid** code injectors.
+- The **NBT Evo** `OPT_DEBUG`/`starter.cfg` unlockers (e.g. nbt-evo-ssh-unlocker) and the MGU/iDrive7 debug-image
+  route are a **different platform** and do not apply to the original HU_NBT.
 
-1. **Zero-risk recon first:** run `scripts/nbt_ssh_probe.py` — HSFZ discovery, a TesterPresent to ECU `0x63`, and a
-   TCP scan of ports 22 / 23 / 31 on the NBT. Establishes the baseline and proves the diag channel.
-2. **Check Tool32** `status_ssh` and the HU job list (method B) — step-by-step in [SSH-TOOL32.md](SSH-TOOL32.md). If a
-   working SSH job exists, done — free.
-3. **Try the USB BIN method** (method C, verified on this exact car in #58): HU Tool 2.6 → `UPD…bin` on FAT32/MBR →
-   sleep cycle or reboot with the stick inserted → re-run the probe; watch for **port 31** opening. Step-by-step:
-   [SSH-HU-TOOL.md](SSH-HU-TOOL.md).
-4. If both fail: **FeatureInstaller / flashxcode** (method A), or the UART route (method E).
+So the free options remain: B (if the job and key happen to be present — unlikely here), C (HU Tool, verified), and
+E (UART, invasive). There is no documented key-free, non-invasive, free method for this firmware.
+
+## Test procedure for this car
+
+The two goals of this test are (1) activating SSH by a documented, device-own mechanism and (2) backing up and
+inspecting the old NBT's own data. The phases below cover both. **Close Tool32 / E-Sys / ISTA between phases** — only
+one diagnostic client may use the gateway port 6801 at a time (that includes `nbt_ssh_probe.py`).
+
+### Phase 0 — Backup before any change (no SSH needed)
+E-Sys: read and save the **SVT**, **FA**, and the HU coding (**CAFD/NCD**) of `HU_NBT`. Confirm the ECU is `HU_NBT`
+(not `HU_NBT2` / `HU_MGU`). Note the I-Stufe and HU software version. This is the only backup possible before SSH is
+up, and the basis for recovery (see below).
+
+### Phase 1 — Baseline (read-only)
+```
+python3 scripts/nbt_ssh_probe.py --json --out baseline-before.json
+```
+HSFZ discovery, a TesterPresent to ECU `0x63`, and a TCP scan of ports 22 / 23 / 31 with an SSH-banner read of any open
+port. Expected on a stock unit: diag OK, NBT reachable, 22/31 closed. A result of **`unreachable`** means the network
+setup is wrong (cable, IP, one Ethernet adapter, no VPN), **not** that SSH is closed — fix that first. Keep
+`baseline-before.json` for the comparison in Phase 3.
+
+### Phase 2 — Method B check (read-only)
+Tool32 `status_ssh` and the HU job list — step-by-step in [SSH-TOOL32.md](SSH-TOOL32.md). If a working SSH job exists,
+done — free. On the 2022-era firmware this job is likely absent (issue #49).
+
+### Phase 3 — Method C (verified free route)
+HU Tool 2.6 → `UPD…bin` on FAT32/MBR → sleep cycle or reboot with the stick inserted. Step-by-step:
+[SSH-HU-TOOL.md](SSH-HU-TOOL.md). After each attempt, compare against the baseline and watch for **port 31**:
+```
+python3 scripts/nbt_ssh_probe.py --json --compare baseline-before.json --out after-method-c.json
+```
+If C fails: **FeatureInstaller / flashxcode** (method A), or the UART route (method E).
+
+### Phase 4 — Data backup (first thing after login, before installing anything)
+```
+python3 scripts/nbt_data_backup.py --list-only --out nbt-survey        # survey first, download nothing
+python3 scripts/nbt_data_backup.py --out nbt-backup-YYYYMMDD           # read, verify, SHA-256, manifest
+```
+Success = exit code 0, every regular file `ok`, `manifest.json` present. See the Data-backup section below for the
+pitfalls this helper handles. Copy the folder off the laptop and keep it read-only.
+
+### Phase 5 — Inspect
+Read the backup offline (`manifest.json`, the files). Nothing is written back to the car.
 
 Track the upstream discussion in
 [JayJay3071/nbt-android-auto#49](https://github.com/JayJay3071/nbt-android-auto/issues/49) — same car and firmware.
+
+## SSH client shortcut
+
+The NBT runs a legacy OpenSSH (5.2) on a non-standard port after method C, so pin the algorithms once in
+`~/.ssh/config`:
+
+```
+Host nbt
+    HostName 169.254.199.99
+    Port 31
+    User root
+    HostKeyAlgorithms +ssh-rsa
+    MACs +hmac-sha1
+```
+
+Then just `ssh nbt`. After method B (if it opened port 22) use `ssh -p 22 nbt`.
+
+## Recovery
+
+**Never `/sbin/shutdown`** (boot lock, only a battery disconnect clears it). If a step disturbs the unit:
+
+1. **Hangs / black screen after method C:** remove the USB stick, then reset the NBT through the gateway — Tool32 job
+   `STEUERGERAETE_RESET` on the HU SGBD (UDS `11 01`, as in [src/idrive/reboot/README.md](../src/idrive/reboot/README.md)).
+   Wait several minutes.
+2. **Still not up:** let the car go fully to sleep (lock it, wait for bus sleep), then retry.
+3. **Coding lost / functions missing:** recode `HU_NBT` from the Phase 0 CAFD/NCD backup in E-Sys.
+4. **Last resort:** battery disconnect (also the only cure for a `shutdown` boot lock), then a dealer/ISTA flash.
+5. **Open point:** how to *close* port 31 again after method C is not documented in #58 — clarify before the test if
+   leaving SSH open is not acceptable. Method B's `steuern_ssh_deaktivieren` only applies if that job exists.
 
 ## Issue #49 summary (upstream, same setup)
 
@@ -107,12 +193,20 @@ worked on the matching F11 (issue #58), and the pitfalls:
 
 A dedicated read-only backup/inspection helper is `scripts/nbt_data_backup.py` (SSH exec + `cat` + SHA-256, no
 SFTP/tar; defaults to port 31 and `/var/opt/hmi/data/rw/`; `--list-only` surveys first). It is the companion to
-`scripts/nbt_ssh_probe.py`. Example:
+`scripts/nbt_ssh_probe.py`. It only runs allowlisted read commands (`ls`, `cat`, `wc`, `test`, `id`, `uname`), streams
+each file to disk while hashing it, compares the received size against `wc -c`, reads each file a second time to
+compare digests, skips symlinks/devices/FIFOs (recording them), never aborts the whole run on one bad file, writes the
+manifest incrementally (`manifest.jsonl`) and supports `--resume`. Exit code 0 means every regular file is `ok`.
 
 ```
-python3 scripts/nbt_data_backup.py --list-only        # survey what is there, download nothing
-python3 scripts/nbt_data_backup.py --out ./nbt-backup # read, verify (double read), SHA-256, manifest.json
+python3 scripts/nbt_data_backup.py --list-only --out ./nbt-survey  # survey types and sizes, download nothing
+python3 scripts/nbt_data_backup.py --out ./nbt-backup              # read, verify (double read), SHA-256, manifest
 ```
+
+### Credentials
+The NBT root login and the `syset` login are **deliberately not stored in this repo**. They come from the community
+threads (supramkv and the forum threads behind methods C/E). Supply the root password at the `nbt_data_backup.py`
+prompt or via the `NBT_SSH_PASSWORD` environment variable; do not pass it on the command line (shell history / `ps`).
 
 ## Issue #58 summary (upstream, verified success, same car)
 

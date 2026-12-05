@@ -1,6 +1,6 @@
 # SSH am NBT prüfen/freischalten mit Tool32 (Schritt für Schritt)
 
-Diese Anleitung ist der **risikoarme Schritt 2** aus [SSH-ACTIVATION.md](SSH-ACTIVATION.md): mit **Tool32** (EDIABAS)
+Diese Anleitung ist die **risikoarme Phase 2** aus [SSH-ACTIVATION.md](SSH-ACTIVATION.md): mit **Tool32** (EDIABAS)
 über das ENET-Kabel den SSH-Status des **originalen HU_NBT** auslesen und, falls der passende Job existiert,
 freischalten.
 
@@ -16,7 +16,7 @@ freischalten.
   `C:\EDIABAS\BIN\TOOL32.EXE`).
 - **ENET-Kabel** (OBD → Ethernet), Zündung an (Klemme 15 / Motor aus reicht).
 - E-Sys/ISTA **geschlossen** – immer nur ein Diagnoseprogramm gleichzeitig auf dem ENET-Bus.
-- Vorher mit E-Sys das **Coding (FA + CAFD/NCD) gesichert** (siehe SSH-ACTIVATION.md, Schritt 0).
+- Vorher mit E-Sys das **Coding (FA + CAFD/NCD) gesichert** (siehe SSH-ACTIVATION.md, Phase 0).
 
 ## 1. EDIABAS auf ENET stellen
 
@@ -27,15 +27,18 @@ EDIABAS spricht per Default über OBD. Für ENET die `C:\EDIABAS\BIN\EDIABAS.INI
 Interface = ENET
 
 [ENET]
-RemoteHost       = 169.254.199.99   ; IP des NBT; alternativ: Auto
+RemoteHost       = Auto             ; empfohlen; alternativ die GATEWAY-IP, NICHT die NBT-IP
 DiagnosticPort   = 6801
 ControlPort      = 6811
 ```
 
-- `RemoteHost = Auto` lässt EDIABAS das Fahrzeug per HSFZ-Broadcast selbst suchen. Wenn du die NBT-IP sicher kennst,
-  trage sie fest ein – das ist robuster.
-- Prüfen, dass der Laptop im richtigen Netz ist: `ping 169.254.199.99` muss antworten (nur ein aktiver Ethernet-
-  Adapter, WLAN aus, kein VPN, Firewall fürs 169.254er-Netz offen).
+- Die Diagnose läuft über den **Gateway (ZGW) auf TCP 6801**, nicht über die NBT-IP direkt (der NBT lauscht dort
+  nicht). `RemoteHost = Auto` lässt EDIABAS den Gateway per HSFZ-Broadcast selbst finden. Willst du eine feste IP,
+  trage die **Gateway-Adresse** ein — sie steht in der Ausgabe von `nbt_ssh_probe.py` (Zeile „gateway: …“).
+- Die Schlüssel- und Sektionsnamen (`[ENET]`, `DiagnosticPort`, `ControlPort`) hängen von der EDIABAS-Version ab —
+  gegen deine vorhandene `EDIABAS.INI` abgleichen und vorher sichern.
+- Prüfen, dass der Laptop im richtigen Netz ist: der Gateway muss auf `ping <Gateway-IP>` antworten (nur ein aktiver
+  Ethernet-Adapter, WLAN aus, kein VPN, Firewall fürs 169.254er-Netz offen).
 
 ## 2. Tool32 starten und die NBT-SGBD laden
 
@@ -90,16 +93,20 @@ exportieren: **Datei → drucken/als Text**, oder Job **`_JOBS`** ausführen (li
 Am Laptop im ENET-Netz:
 
 ```
-python3 scripts/nbt_ssh_probe.py --scan-gateway
+python3 scripts/nbt_ssh_probe.py --json --compare baseline-before.json --out after-tool32.json
 ```
 
-Zeigt der Scan **Port 22 oder 31 = open**, dann:
+(Die Baseline `baseline-before.json` stammt aus Phase 1 in [SSH-ACTIVATION.md](SSH-ACTIVATION.md).) Zeigt der Scan
+**Port 22 oder 31 = open**, dann mit genau diesem Port einloggen — der Probe gibt den passenden `ssh`-Befehl bereits
+aus, z. B. für Port 22:
 
 ```
-ssh -o HostKeyAlgorithms=+ssh-rsa -o MACs=+hmac-sha1 root@169.254.199.99
+ssh -p 22 -o HostKeyAlgorithms=+ssh-rsa -o MACs=+hmac-sha1 root@169.254.199.99
 ```
 
-Kommt die Passwortabfrage (Root-Passwort: siehe SSH-ACTIVATION.md / supramkv-Thread), ist SSH freigeschaltet.
+Einfacher ist der `~/.ssh/config`-Block aus [SSH-ACTIVATION.md](SSH-ACTIVATION.md) (dann `ssh nbt`). Kommt die
+Passwortabfrage, ist SSH freigeschaltet. Das Root-Passwort steht bewusst nicht in diesem Repo (siehe
+„Credentials" in [SSH-ACTIVATION.md](SSH-ACTIVATION.md)).
 
 ## SSH später wieder schließen
 
