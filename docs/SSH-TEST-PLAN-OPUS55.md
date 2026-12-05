@@ -1,70 +1,68 @@
-# Prüfplan für Opus 5.5 — SSH-Aktivierung als Test & Datensicherung (Review)
+# Review brief for Opus 5.5 — SSH activation as a test & data backup (review)
 
-Dieses Dokument ist der **Auftrag an das Modell Opus 5.5**: den aktuellen Plan rund um die SSH-Aktivierung des NBT auf
-**Konsistenz** und **Verbesserungsmöglichkeiten** prüfen und **konkrete Verbesserungsvorschläge** machen. Es ist ein
-reiner Review-Auftrag auf Doku-/Plan-Ebene.
+This document is the **brief to the Opus 5.5 model**: review the current plan around SSH activation of the NBT for
+**consistency** and **improvement opportunities**, and make **concrete improvement proposals**. It is a pure review
+brief at the docs/plan level.
 
-## Kontext und Scope (bitte zuerst lesen)
+## Context and scope (please read first)
 
-- **Eigenes Fahrzeug, eigene Daten.** Es geht um einen **BMW F11 (2014), originales HU_NBT** des Auftraggebers.
-  Zweck ist **Interoperabilität und Datensicherung am eigenen Gerät** — nichts davon betrifft fremde Systeme.
-- **Enger Testzweck:** (1) die **SSH-Aktivierung als Test** nachvollziehen und (2) **Daten vom alten NBT sichern und
-  sichten** (lesender Datei-Backup der eigenen HMI-Daten plus Prüfsummen).
-- **Ausdrücklich nicht Teil der Aufgabe:** kein Hacking, kein Reverse-Engineering, keine Exploit-Entwicklung, kein
-  Umgehen von Schutzmechanismen fremder Geräte, keine Weitergabe von Schlüsseln/Passwörtern. Die Freischaltung nutzt
-  die **dokumentierten, geräteeigenen Mechanismen** (Hersteller-Diagnose bzw. das offizielle USB-Update), wie in den
-  Quellen beschrieben.
-- **Sicherheitsleitplanken, die im Review gewahrt bleiben müssen:** zuerst nur **zerstörungsfreie** Schritte;
-  **niemals `/sbin/shutdown`** auf dem NBT (Boot-Lock, nur per ZGW-Reset neu starten); Coding und Daten vor jedem
-  Eingriff sichern.
+- **Own car, own data.** This is about a **BMW F11 (2014), original HU_NBT** belonging to the requester. The purpose
+  is **interoperability and data backup on one's own device** — none of it concerns third-party systems.
+- **Narrow test purpose:** (1) reproduce the **SSH activation as a test** and (2) **back up and inspect the old NBT's
+  data** (a read-only file backup of one's own HMI data plus checksums).
+- **Explicitly not part of the task:** no hacking, no reverse engineering, no exploit development, no bypassing of
+  protection mechanisms on third-party devices, no sharing of keys/passwords. The activation uses the **documented,
+  device-own mechanisms** (manufacturer diagnostics or the official USB update), as described in the sources.
+- **Safety guardrails that must be preserved in the review:** non-destructive steps first; **never `/sbin/shutdown`**
+  on the NBT (boot lock, only a ZGW reset restarts it); back up coding and data before every intervention.
 
-Der Review ist damit eine normale technische Dokumentations- und Plausibilitätsprüfung im Rahmen eines legitimen,
-autorisierten Eigen-Tests.
+The review is thus an ordinary technical documentation and plausibility check within a legitimate, authorized
+self-test.
 
-## Zu prüfende Artefakte (aktueller Stand im Repo)
+## Artifacts to review (current state in the repo)
 
-- `docs/SSH-ACTIVATION.md` — Gesamtplan: Methoden A–F, empfohlene Reihenfolge, Transport-Fakten (HSFZ), Backup-
-  Abschnitt, Zusammenfassungen von Issue #49 und #58.
-- `docs/SSH-TOOL32.md` — Schritt-für-Schritt Tool32 (Methode B).
-- `docs/SSH-HU-TOOL.md` — Schritt-für-Schritt HU Tool 2.6 USB-BIN (Methode C, auf baugleichem Auto verifiziert).
-- `scripts/nbt_ssh_probe.py` — zerstörungsfreies Recon-Skript (HSFZ-Discovery, TesterPresent, Portscan 22/23/31,
+- `docs/SSH-ACTIVATION.md` — the overall plan: methods A–F, recommended order, transport facts (HSFZ), backup
+  section, summaries of issues #49 and #58.
+- `docs/SSH-TOOL32.md` — step by step for Tool32 (method B).
+- `docs/SSH-HU-TOOL.md` — step by step for HU Tool 2.6 USB-BIN (method C, verified on an identical car).
+- `scripts/nbt_ssh_probe.py` — non-destructive recon script (HSFZ discovery, TesterPresent, port scan 22/23/31,
   `--json`, `--scan-gateway`).
-- `scripts/nbt_data_backup.py` — zerstörungsfreier Backup-/Sichtungs-Helfer (SSH exec + `cat`, SHA-256-Manifest,
-  Port 31, `--list-only`); spiegelt den Verbindungs-/Exec-Code des Installers.
-- Referenz-Implementierung HSFZ: `src/idrive/reboot/nbt_reset.c`, `installer/nbt_aa_installer.py`.
-- Upstream-Belege: Issues [#49](https://github.com/JayJay3071/nbt-android-auto/issues/49) (gleiches Auto, SSH-Job im
-  `_DEV_UDS.prg` fehlt) und [#58](https://github.com/JayJay3071/nbt-android-auto/issues/58) (gleiches Auto,
-  verifizierter Erfolg: Port 31 via HU Tool, Datei-Backup per SSH `cat`).
+- `scripts/nbt_data_backup.py` — non-destructive backup/inspection helper (SSH exec + `cat`, SHA-256 manifest,
+  port 31, `--list-only`); mirrors the installer's connection/exec code.
+- HSFZ reference implementation: `src/idrive/reboot/nbt_reset.c`, `installer/nbt_aa_installer.py`.
+- Upstream evidence: issues [#49](https://github.com/JayJay3071/nbt-android-auto/issues/49) (same car, the SSH job is
+  missing from `_DEV_UDS.prg`) and [#58](https://github.com/JayJay3071/nbt-android-auto/issues/58) (same car, verified
+  success: port 31 via HU Tool, file backup over SSH `cat`).
 
-## Aufgaben für Opus 5.5
+## Tasks for Opus 5.5
 
-1. **Konsistenz prüfen** über alle Dokumente: Widersprüche, veraltete Aussagen, uneinheitliche Angaben (z. B. Port 22
-   vs. 31, Legacy-SSH-Optionen, Reihenfolge der Methoden, Verweise zwischen den Dateien).
-2. **Vollständigkeit/Lücken** gegen den engen Testzweck: Deckt der Plan beide Ziele (Aktivierung testen + Daten sichern
-   & sichten) sauber ab? Fehlt eine **Recovery-Prozedur**? Fehlt eine klare **Vorher-/Nachher-Baseline** (Portscan,
-   `--json`-Vergleich)?
-3. **Datensicherung prüfen:** `scripts/nbt_data_backup.py` existiert bereits (SSH exec + `cat`, rekursiv über
-   `/var/opt/hmi/data/rw/`, Größen-/Doppel-Lesevergleich, SHA-256, `manifest.json`, `auth_timeout=60`, Port 31,
-   `--list-only`). Opus 5.5 soll es gegen den #58-Ansatz bewerten und Grenzfälle prüfen:
-   - Datei-Auflistung nur über `ls` (das NBT-Build hat evtl. kein `find`) — ist die Rekursion robust? Dateinamen mit
-     Sonderzeichen/Zeilenumbrüchen? Symlinks/Gerätedateien unter `rw/`?
-   - Speicher: `run()` puffert ganze Dateien im RAM — reicht das Größenlimit? Streaming nötig?
-   - Fehlerpfade (Timeout vs. Rechte vs. Nicht-lesbar), Wiederaufnahme, Vollständigkeits-Check gegen `wc -c`.
-4. **Skript-Review** `nbt_ssh_probe.py`: Korrektheit der HSFZ-Frames gegen `nbt_reset.c`, Timeout-/Fehlerpfade,
-   sinnvolle zusätzliche zerstörungsfreie Checks (z. B. SSH-Banner lesen ohne Login), Portliste.
-5. **Risiken/Leitplanken**: prüfen, dass jede Methode zuerst zerstörungsfrei ist, das `shutdown`-Verbot überall klar
-   ist und die Backup-vor-Eingriff-Reihenfolge stimmt.
-6. **Priorisierte Verbesserungsvorschläge** mit konkreten, umsetzbaren Schritten.
+1. **Check consistency** across all documents: contradictions, stale statements, inconsistent details (e.g. port 22
+   vs. 31, legacy SSH options, order of methods, cross-references between the files).
+2. **Completeness/gaps** against the narrow test purpose: does the plan cover both goals cleanly (test the activation +
+   back up & inspect data)? Is a **recovery procedure** missing? Is a clear **before/after baseline** missing (port
+   scan, `--json` comparison)?
+3. **Review the data backup:** `scripts/nbt_data_backup.py` already exists (SSH exec + `cat`, recursive over
+   `/var/opt/hmi/data/rw/`, size / double-read comparison, SHA-256, `manifest.json`, `auth_timeout=60`, port 31,
+   `--list-only`). Opus 5.5 should assess it against the #58 approach and check edge cases:
+   - file listing only via `ls` (the NBT build may lack `find`) — is the recursion robust? Names with special
+     characters/newlines? Symlinks/device files under `rw/`?
+   - memory: `run()` buffers whole files in RAM — is the size limit enough? Is streaming needed?
+   - error paths (timeout vs. permissions vs. not readable), resume, completeness check against `wc -c`.
+4. **Script review** `nbt_ssh_probe.py`: correctness of the HSFZ frames against `nbt_reset.c`, timeout/error paths,
+   sensible additional non-destructive checks (e.g. reading the SSH banner without logging in), the port list.
+5. **Risks/guardrails**: verify that each method is non-destructive first, that the `shutdown` ban is clear
+   everywhere, and that the backup-before-intervention order holds.
+6. **Prioritized improvement proposals** with concrete, actionable steps.
 
-## Gewünschtes Ergebnis
+## Desired result
 
-- Eine **priorisierte Findings-Liste** (jeweils: Fundstelle Datei/Zeile, Problem, Vorschlag).
-- Konkrete **Text-/Struktur-Vorschläge** für die Doku und ein **Entwurf der Schnittstelle** des Backup-Helfers.
-- **Keine Ausführung** von Eingriffen am Fahrzeug; keine destruktiven Schritte. Vorschläge, keine Fait-accompli-
-  Änderungen, außer der Auftraggeber bittet ausdrücklich darum.
+- A **prioritized findings list** (each: file/line location, problem, proposal).
+- Concrete **text/structure proposals** for the docs and a **draft of the backup helper's interface**.
+- **No execution** of interventions on the car; no destructive steps. Proposals, not faits accomplis, unless the
+  requester explicitly asks for them.
 
-## Nicht-Ziele
+## Non-goals
 
-Kein Beschaffen/Teilen von Passwörtern oder Schlüsseln, keine Anleitung zum Angriff auf fremde Geräte, kein Reverse-
-Engineering geschützter Binaries. Der SecurityAccess-Key des originalen NBT ist **nicht** Gegenstand dieses Reviews;
-wenn eine Methode ihn braucht (Methode A/D), wird das nur als Randbedingung notiert, nicht gelöst.
+No obtaining/sharing of passwords or keys, no instructions for attacking third-party devices, no reverse engineering
+of protected binaries. The SecurityAccess key of the original NBT is **not** a subject of this review; if a method
+needs it (method A/D), that is noted only as a precondition, not solved.

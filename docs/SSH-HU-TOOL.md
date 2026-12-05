@@ -1,92 +1,90 @@
-# SSH am NBT freischalten per HU Tool 2.6 (USB-BIN) — Methode C
+# Enabling SSH on the NBT with HU Tool 2.6 (USB-BIN) — method C
 
-Der **kostenlose Weg** aus [SSH-ACTIVATION.md](SSH-ACTIVATION.md), **verifiziert auf einem baugleichen Auto**:
-Issue [#58](https://github.com/JayJay3071/nbt-android-auto/issues/58) dokumentiert genau diesen Erfolg auf einem
-**F11 530d xDrive LCI 2014, original HU_NBT, `NBT_O16255A`** — also demselben Setup wie deins. Die Schritte unten sind
-sein dokumentierter Ablauf.
+The **free route** from [SSH-ACTIVATION.md](SSH-ACTIVATION.md), **verified on an identical car**: issue
+[#58](https://github.com/JayJay3071/nbt-android-auto/issues/58) documents exactly this success on an
+**F11 530d xDrive LCI 2014, original HU_NBT, `NBT_O16255A`** — the same setup as yours. The steps below are that
+author's documented procedure.
 
-> **Ergebnis bei ihm:** nach der USB-BIN-Prozedur war **TCP-Port 31 offen** (Port 22 blieb zu), Root-Login per SSH
-> möglich (`uid=0(root)`). Der Installer dieses Projekts kann den SSH-Port frei wählen — für Port 31 wichtig.
+> **Their result:** after the USB-BIN procedure, **TCP port 31 was open** (port 22 stayed closed), root login over
+> SSH worked (`uid=0(root)`). This project's installer can choose the SSH port freely — important for port 31.
 
-## Wichtige Warnungen zuerst
+## Important warnings first
 
-- **HU Tool ist Community-Software, kein BMW-Werkzeug.** In Issue #58 wird berichtet, dass **gecrackte/zweifelhafte
-  Versionen Head-Units gebrickt** haben und dass ein Mirror **Malware** enthielt. Lade das Tool nur aus einer Quelle,
-  der du vertraust, prüfe es vorher (VirusTotal), und arbeite auf eigenes Risiko.
-- **Reihenfolge der Sicherungen** (der Daten-Backup braucht bereits laufendes SSH, geht also erst **nach** dieser
-  Methode):
-  - **Vorher (Phase 0, ohne SSH):** mit E-Sys SVT, FA und HU-Coding (CAFD/NCD) sichern — die einzige Sicherung, die
-    jetzt möglich ist, und die Basis für die Recovery.
-  - **Direkt nach dem Login, vor jeder Installation (Phase 4):** die eigenen HMI-Daten mit
-    `scripts/nbt_data_backup.py` sichern.
-  - Die **Recovery-Prozedur** steht jetzt in [SSH-ACTIVATION.md](SSH-ACTIVATION.md) (Abschnitt „Recovery").
-- **Nie `shutdown`** auf dem NBT — Boot-Lock, nur per Batterie-Abklemmen lösbar. Neustart ausschließlich über den
-  ZGW-Reset oder den Ruhezyklus.
+- **HU Tool is community software, not a BMW tool.** Issue #58 reports that **cracked/dubious versions have bricked
+  head units** and that one mirror contained **malware**. Download the tool only from a source you trust, scan it
+  first (VirusTotal), and work at your own risk.
+- **Order of the backups** (the data backup needs SSH already running, so it only happens **after** this method):
+  - **Beforehand (Phase 0, no SSH):** back up the SVT, FA and HU coding (CAFD/NCD) with E-Sys — the only backup
+    possible now, and the basis for recovery.
+  - **Right after login, before any installation (Phase 4):** back up the HMI's own data with
+    `scripts/nbt_data_backup.py`.
+  - The **recovery procedure** is now in [SSH-ACTIVATION.md](SSH-ACTIVATION.md) (the "Recovery" section).
+- **Never `shutdown`** on the NBT — boot lock, only a battery disconnect clears it. Restart only via the ZGW reset or
+  the sleep cycle.
 
-## Voraussetzungen
+## Prerequisites
 
-- Windows-Laptop, **HU Tool 2.6**.
-- **USB-Stick**, als **FAT32 mit MBR** formatiert (nicht GPT).
-- ENET-Kabel für die spätere Kontrolle; der Patch selbst läuft nur über den USB-Port im Fahrzeug.
+- Windows laptop, **HU Tool 2.6**.
+- **USB stick**, formatted as **FAT32 with MBR** (not GPT).
+- ENET cable for the later check; the patch itself runs only through the USB port in the car.
 
-## Schritt für Schritt (nach Issue #58)
+## Step by step (after issue #58)
 
-1. In **HU Tool 2.6** unter **Patching → NBT-SSH** die Datei **`UPD01234.bin`** erzeugen.
-2. USB-Stick als **FAT32 / MBR** formatieren.
-3. `UPD01234.bin` ins **Wurzelverzeichnis** des Sticks kopieren.
-4. Stick in den **original USB-Port in der Armlehne** stecken.
-5. Am iDrive: **Einstellungen → Software-Update → Software aktualisieren** wählen.
-6. Es erscheint **„Operation currently not available"** — das ist hier **erwartet** und bedeutet nicht Scheitern.
-7. **Stick stecken lassen** und das Auto in den Ruhezustand gehen lassen (bei ihm über Nacht).
-8. Am nächsten Zugriff: Laptop per ENET verbinden und die Ports prüfen (siehe unten). Bei ihm war **Port 22 weiter zu,
-   Port 31 offen**.
+1. In **HU Tool 2.6** under **Patching → NBT-SSH**, generate the file **`UPD01234.bin`**.
+2. Format the USB stick as **FAT32 / MBR**.
+3. Copy `UPD01234.bin` into the **root directory** of the stick.
+4. Insert the stick into the **original USB port in the armrest**.
+5. On iDrive: choose **Settings → Software update → Update software**.
+6. **"Operation currently not available"** appears — this is **expected** here and does not mean failure.
+7. **Leave the stick inserted** and let the car go to sleep (overnight in their case).
+8. On the next access: connect the laptop over ENET and check the ports (see below). For them, **port 22 was still
+   closed, port 31 open**.
 
-> Hintergrund: In Issue [#49](https://github.com/JayJay3071/nbt-android-auto/issues/49) wird zusätzlich der Tipp
-> genannt, das NBT **mit eingestecktem Stick neu zu starten**, statt auf den Ruhezyklus zu warten. Ob Ruhezyklus oder
-> Reboot den Ausschlag gibt, ist nicht abschließend geklärt — beides zielt auf dasselbe.
+> Background: issue [#49](https://github.com/JayJay3071/nbt-android-auto/issues/49) additionally mentions the tip to
+> **restart the NBT with the stick inserted** instead of waiting for the sleep cycle. Whether the sleep cycle or the
+> reboot is decisive is not conclusively settled — both aim at the same thing.
 >
-> **Neustart nur so:** ZGW-Reset (Tool32-Job `STEUERGERAETE_RESET` auf der HU-SGBD = UDS `11 01`, siehe
-> [src/idrive/reboot/README.md](../src/idrive/reboot/README.md)) oder den Ruhezyklus. **Nie `shutdown`/`reboot` aus
-> der Root-Shell** — Boot-Lock.
+> **Restart only this way:** the ZGW reset (Tool32 job `STEUERGERAETE_RESET` on the HU SGBD = UDS `11 01`, see
+> [src/idrive/reboot/README.md](../src/idrive/reboot/README.md)) or the sleep cycle. **Never `shutdown`/`reboot` from
+> the root shell** — boot lock.
 
-## Kontrolle
+## Check
 
-Am Laptop im ENET-Netz:
+On the laptop in the ENET network:
 
 ```
 python3 scripts/nbt_ssh_probe.py --json --compare baseline-before.json --out after-method-c.json
 ```
 
-(Die Baseline `baseline-before.json` stammt aus Phase 1 in [SSH-ACTIVATION.md](SSH-ACTIVATION.md); der Vergleich zeigt
-genau, welcher Port von `closed` auf `open` gewechselt ist.) Zeigt der Scan **Port 31 = open** (oder 22), dann
-einloggen — der NBT nutzt ein altes OpenSSH (5.2), daher die Legacy-Optionen und der **nicht-Standard-Port**:
+(The baseline `baseline-before.json` comes from Phase 1 in [SSH-ACTIVATION.md](SSH-ACTIVATION.md); the comparison
+shows exactly which port went from `closed` to `open`.) If the scan shows **port 31 = open** (or 22), log in — the NBT
+runs an old OpenSSH (5.2), hence the legacy options and the **non-standard port**:
 
 ```
 ssh -p 31 -o HostKeyAlgorithms=+ssh-rsa -o MACs=+hmac-sha1 root@169.254.199.99
 ```
 
-Nach dem Login kurz prüfen:
+After login, check briefly:
 
 ```
-id        # erwartet: uid=0(root) gid=0(root)
+id        # expected: uid=0(root) gid=0(root)
 ```
 
-Damit ist SSH-Root bestätigt. Das Root-Passwort steht bewusst nicht in diesem Repo (siehe „Credentials" in
-[SSH-ACTIVATION.md](SSH-ACTIVATION.md)); Quelle ist der Community-Thread (supramkv).
+That confirms SSH root. The root password is deliberately not stored in this repo (see "Credentials" in
+[SSH-ACTIVATION.md](SSH-ACTIVATION.md)); the source is the community thread (supramkv).
 
-> **Offener Punkt — Port 31 wieder schließen:** Wie man die BIN-Methode rückgängig macht und Port 31 wieder
-> schließt, ist in #58 **nicht** dokumentiert. Method B's `steuern_ssh_deaktivieren` greift nur, falls dieser Job
-> existiert (auf dieser Firmware unwahrscheinlich). Vor dem Test klären, falls dauerhaft offenes SSH nicht
-> akzeptabel ist.
+> **Open point — closing port 31 again:** how to undo the BIN method and close port 31 again is **not** documented in
+> #58. Method B's `steuern_ssh_deaktivieren` only applies if that job exists (unlikely on this firmware). Clarify
+> before the test if leaving SSH open permanently is not acceptable.
 
-## Wenn es nicht klappt
+## If it does not work
 
-- Stick-Format prüfen (muss FAT32 **mit MBR** sein, Datei im Wurzelverzeichnis, Name `UPD…bin`).
-- Länger warten / einen echten Reboot mit eingestecktem Stick probieren (#49).
-- Festplatten-NBT: Berichte sagen, bei defekter/anders strukturierter NBT-HDD funktioniert die BIN-Methode nicht.
-- Scheitert es ganz: **FeatureInstaller / flashxcode** (Methode A in SSH-ACTIVATION.md).
+- Check the stick format (must be FAT32 **with MBR**, the file in the root directory, name `UPD…bin`).
+- Wait longer / try a real reboot with the stick inserted (#49).
+- Hard-disk NBT: reports say the BIN method does not work on a defective/differently structured NBT HDD.
+- If it fails entirely: **FeatureInstaller / flashxcode** (method A in SSH-ACTIVATION.md).
 
-## Danach (nur zur Einordnung, außerhalb des SSH-Tests)
+## Afterwards (context only, outside the SSH test)
 
-Für den Menüeintrag *Multimedia → Android Auto / CarPlay* braucht es laut #58 zusätzlich das **FA-Code 6NR** (neben
-6NH), in E-Sys codiert. Das betrifft die spätere CarPlay-Installation, nicht die SSH-Aktivierung.
+For the menu entry *Multimedia → Android Auto / CarPlay*, #58 says you additionally need the **FA code 6NR** (besides
+6NH), coded in E-Sys. That concerns the later CarPlay installation, not the SSH activation.

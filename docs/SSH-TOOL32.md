@@ -1,128 +1,125 @@
-# SSH am NBT prüfen/freischalten mit Tool32 (Schritt für Schritt)
+# Checking / enabling SSH on the NBT with Tool32 (step by step)
 
-Diese Anleitung ist die **risikoarme Phase 2** aus [SSH-ACTIVATION.md](SSH-ACTIVATION.md): mit **Tool32** (EDIABAS)
-über das ENET-Kabel den SSH-Status des **originalen HU_NBT** auslesen und, falls der passende Job existiert,
-freischalten.
+This guide is the **low-risk Phase 2** from [SSH-ACTIVATION.md](SSH-ACTIVATION.md): using **Tool32** (EDIABAS) over the
+ENET cable to read the SSH status of the **original HU_NBT** and, if the matching job exists, to enable it.
 
-> **Wichtige Erwartung:** Auf dem späten Softwarestand (I-Stufe ab ~2019, HU-Software von 2022) ist der SSH-Job
-> möglicherweise **gar nicht vorhanden**. Genau das berichtet Issue #49 für einen baugleichen F11 (`NBT_O16255A`):
-> im `_DEV_UDS.prg` wurde **kein** SSH-Job gefunden. Dann ist nicht Tool32 der Weg, sondern Methode C (HU Tool 2.6
-> USB-BIN) oder A (FeatureInstaller). Das Auslesen in dieser Anleitung ist aber **zerstörungsfrei** – es lohnt sich
-> als Erstes.
+> **Important expectation:** on the late software level (I-Stufe from ~2019, HU software from 2022) the SSH job may
+> **not exist at all**. That is exactly what issue #49 reports for an identical F11 (`NBT_O16255A`): no SSH job was
+> found in `_DEV_UDS.prg`. If so, Tool32 is not the way — use method C (HU Tool 2.6 USB-BIN) or A (FeatureInstaller).
+> Reading the status in this guide is still **non-destructive**, so it is worth doing first.
 
-## 0. Voraussetzungen
+## 0. Prerequisites
 
-- Windows-Laptop mit **EDIABAS + Tool32** (Teil von „BMW Standard Tools" / ISTA-P-Umgebung; Tool32 liegt z. B. unter
-  `C:\EDIABAS\BIN\TOOL32.EXE`).
-- **ENET-Kabel** (OBD → Ethernet), Zündung an (Klemme 15 / Motor aus reicht).
-- E-Sys/ISTA **geschlossen** – immer nur ein Diagnoseprogramm gleichzeitig auf dem ENET-Bus.
-- Vorher mit E-Sys das **Coding (FA + CAFD/NCD) gesichert** (siehe SSH-ACTIVATION.md, Phase 0).
+- Windows laptop with **EDIABAS + Tool32** (part of "BMW Standard Tools" / the ISTA-P environment; Tool32 lives e.g.
+  at `C:\EDIABAS\BIN\TOOL32.EXE`).
+- **ENET cable** (OBD → Ethernet), ignition on (terminal 15 / engine off is enough).
+- E-Sys / ISTA **closed** — only one diagnostic program on the ENET bus at a time.
+- Back up the **coding (FA + CAFD/NCD)** with E-Sys first (see SSH-ACTIVATION.md, Phase 0).
 
-## 1. EDIABAS auf ENET stellen
+## 1. Point EDIABAS at ENET
 
-EDIABAS spricht per Default über OBD. Für ENET die `C:\EDIABAS\BIN\EDIABAS.INI` anpassen (vorher sichern):
+EDIABAS talks over OBD by default. For ENET, edit `C:\EDIABAS\BIN\EDIABAS.INI` (back it up first):
 
 ```ini
 [Configuration]
 Interface = ENET
 
 [ENET]
-RemoteHost       = Auto             ; empfohlen; alternativ die GATEWAY-IP, NICHT die NBT-IP
+RemoteHost       = Auto             ; recommended; alternatively the GATEWAY IP, NOT the NBT IP
 DiagnosticPort   = 6801
 ControlPort      = 6811
 ```
 
-- Die Diagnose läuft über den **Gateway (ZGW) auf TCP 6801**, nicht über die NBT-IP direkt (der NBT lauscht dort
-  nicht). `RemoteHost = Auto` lässt EDIABAS den Gateway per HSFZ-Broadcast selbst finden. Willst du eine feste IP,
-  trage die **Gateway-Adresse** ein — sie steht in der Ausgabe von `nbt_ssh_probe.py` (Zeile „gateway: …“).
-- Die Schlüssel- und Sektionsnamen (`[ENET]`, `DiagnosticPort`, `ControlPort`) hängen von der EDIABAS-Version ab —
-  gegen deine vorhandene `EDIABAS.INI` abgleichen und vorher sichern.
-- Prüfen, dass der Laptop im richtigen Netz ist: der Gateway muss auf `ping <Gateway-IP>` antworten (nur ein aktiver
-  Ethernet-Adapter, WLAN aus, kein VPN, Firewall fürs 169.254er-Netz offen).
+- Diagnostics run through the **gateway (ZGW) on TCP 6801**, not directly to the NBT IP (the NBT does not listen
+  there). `RemoteHost = Auto` lets EDIABAS find the gateway itself via the HSFZ broadcast. If you want a fixed IP,
+  enter the **gateway address** — it is shown in the output of `nbt_ssh_probe.py` (the "gateway: …" line).
+- The key and section names (`[ENET]`, `DiagnosticPort`, `ControlPort`) depend on the EDIABAS version — compare
+  against your existing `EDIABAS.INI` and back it up first.
+- Check that the laptop is on the right network: the gateway must answer `ping <gateway IP>` (only one active
+  Ethernet adapter, Wi-Fi off, no VPN, firewall open for the 169.254.x.x network).
 
-## 2. Tool32 starten und die NBT-SGBD laden
+## 2. Start Tool32 and load the NBT SGBD
 
-1. `TOOL32.EXE` starten.
-2. **Datei → SGBD/Gruppendatei laden** (oder das Ordnersymbol). Die SGBD-Dateien (`*.prg`) liegen in
-   `C:\EDIABAS\ECU\`.
-3. Lade die HeadUnit-SGBD. Kandidaten, in dieser Reihenfolge probieren:
-   - **`HU_NBT`** (die reguläre HU-SGBD),
-   - **`_DEV_UDS`** (die generische UDS-SGBD – hier hat der #49-Autor gesucht),
-   - ggf. eine Gruppendatei wie **`d_mostgw`** / `HU_NBT.grp`, falls einzeln nichts passt.
-4. Nach dem Laden zeigt Tool32 links die **Jobliste** der SGBD.
+1. Start `TOOL32.EXE`.
+2. **File → Load SGBD/group file** (or the folder icon). The SGBD files (`*.prg`) live in `C:\EDIABAS\ECU\`.
+3. Load the head-unit SGBD. Candidates, try in this order:
+   - **`HU_NBT`** (the regular HU SGBD),
+   - **`_DEV_UDS`** (the generic UDS SGBD — where the #49 author looked),
+   - possibly a group file like **`d_mostgw`** / `HU_NBT.grp` if none of the individual ones fit.
+4. After loading, Tool32 shows the SGBD's **job list** on the left.
 
-## 3. Kommunikation testen (zerstörungsfrei)
+## 3. Test communication (non-destructive)
 
-Bevor irgendetwas Richtung SSH läuft, Kontakt bestätigen:
+Before anything SSH-related runs, confirm contact:
 
-1. In der Jobliste einen reinen Lese-Job wählen, z. B. **`IDENT`**, **`INFO`** oder **`FS_LESEN`** (Fehlerspeicher
-   lesen).
-2. Job per Doppelklick ausführen (Parameter leer lassen).
-3. Im Ergebnisfenster muss **`JOB_STATUS = OKAY`** stehen und sinnvolle Daten erscheinen. Fehler wie `IFH-0018`
-   oder `IFH-0003` = Interface/Verbindung stimmt nicht → zurück zu Schritt 1.
+1. In the job list pick a pure read job, e.g. **`IDENT`**, **`INFO`** or **`FS_LESEN`** (read the fault memory).
+2. Run the job by double-click (leave parameters empty).
+3. The result window must show **`JOB_STATUS = OKAY`** with sensible data. Errors like `IFH-0018` or `IFH-0003` mean
+   the interface/connection is wrong → back to step 1.
 
-## 4. SSH-Status lesen
+## 4. Read the SSH status
 
-1. In der Jobliste nach einem Job mit **`SSH`** oder **`TELNET`** im Namen suchen. Übliche Namen:
-   - **`status_ssh`** (Status lesen – rein lesend),
-   - `steuern_ssh_aktivieren` / `steuern_ssh_deaktivieren` (schalten),
-   - alternativ `steuern_routine` (mit Argumenten).
-2. **`status_ssh`** per Doppelklick ausführen (Parameter leer).
-3. Ergebnis lesen: eine Statusvariable zeigt `aktiv`/`inaktiv` bzw. `1`/`0`.
+1. In the job list look for a job with **`SSH`** or **`TELNET`** in its name. Common names:
+   - **`status_ssh`** (read status — read-only),
+   - `steuern_ssh_aktivieren` / `steuern_ssh_deaktivieren` (toggle),
+   - alternatively `steuern_routine` (with arguments).
+2. Run **`status_ssh`** by double-click (parameters empty).
+3. Read the result: a status variable shows `aktiv`/`inaktiv` or `1`/`0`.
 
-**Kein SSH-Job in der Liste?** Dann ist dieser Weg auf deinem Stand versperrt (so wie in Issue #49). Nicht
-weitersuchen/raten – weiter mit Methode C/A in SSH-ACTIVATION.md. Zum Dokumentieren die komplette Jobliste
-exportieren: **Datei → drucken/als Text**, oder Job **`_JOBS`** ausführen (listet alle Jobs der SGBD).
+**No SSH job in the list?** Then this route is closed on your level (as in issue #49). Do not keep searching/guessing
+— continue with method C/A in SSH-ACTIVATION.md. To document it, export the whole job list: **File → print / as text**,
+or run the job **`_JOBS`** (lists all jobs of the SGBD).
 
-## 5. SSH freischalten (nur wenn `status_ssh` existiert und „inaktiv" meldet)
+## 5. Enable SSH (only if `status_ssh` exists and reports "inaktiv")
 
-1. Job **`steuern_ssh_aktivieren`** wählen.
-2. Parameter: meist **leer** lassen; verlangt die SGBD einen Wert, **`1`** (einschalten) bzw. je nach PRG `0`.
-   Wenn unklar, in der Job-Beschreibung (Tool32 zeigt Argumente/Results pro Job) nachsehen.
-3. Ausführen. Auf **`JOB_STATUS = OKAY`** achten. Eine negative UDS-Antwort (`7F …`) heißt abgelehnt – häufig fehlt
-   dann **SecurityAccess (UDS 27)**; dann greift dieser Weg nicht und du brauchst den Key (FeatureInstaller/flashxcode).
-4. **`status_ssh`** erneut ausführen → muss jetzt „aktiv" zeigen.
+1. Select the job **`steuern_ssh_aktivieren`**.
+2. Parameter: usually leave it **empty**; if the SGBD wants a value, use **`1`** (enable) or `0` depending on the PRG.
+   If unsure, check the job description (Tool32 shows arguments/results per job).
+3. Run it. Watch for **`JOB_STATUS = OKAY`**. A negative UDS response (`7F …`) means rejected — often because
+   **SecurityAccess (UDS 27)** is missing; then this route does not work and you need the key
+   (FeatureInstaller/flashxcode).
+4. Run **`status_ssh`** again → it must now show "aktiv".
 
-## 6. NBT neu starten (Pflicht, damit der Dienst hochkommt)
+## 6. Restart the NBT (required so the service comes up)
 
-- **Nicht** `shutdown`. Neustart über den ZGW-Reset: Tool32-Job **`STEUERGERAETE_RESET`** auf der NBT-SGBD, oder
-  nach der Installation der Knopf **„NBT neu starten"** (siehe [src/idrive/reboot/README.md](../src/idrive/reboot/README.md)).
+- **Not** `shutdown`. Restart via the ZGW reset: the Tool32 job **`STEUERGERAETE_RESET`** on the NBT SGBD, or after
+  installation the **"Restart NBT"** button (see [src/idrive/reboot/README.md](../src/idrive/reboot/README.md)).
 
-## 7. Prüfen, ob SSH offen ist
+## 7. Check whether SSH is open
 
-Am Laptop im ENET-Netz:
+On the laptop in the ENET network:
 
 ```
 python3 scripts/nbt_ssh_probe.py --json --compare baseline-before.json --out after-tool32.json
 ```
 
-(Die Baseline `baseline-before.json` stammt aus Phase 1 in [SSH-ACTIVATION.md](SSH-ACTIVATION.md).) Zeigt der Scan
-**Port 22 oder 31 = open**, dann mit genau diesem Port einloggen — der Probe gibt den passenden `ssh`-Befehl bereits
-aus, z. B. für Port 22:
+(The baseline `baseline-before.json` comes from Phase 1 in [SSH-ACTIVATION.md](SSH-ACTIVATION.md).) If the scan shows
+**port 22 or 31 = open**, log in on exactly that port — the probe already prints the matching `ssh` command, e.g. for
+port 22:
 
 ```
 ssh -p 22 -o HostKeyAlgorithms=+ssh-rsa -o MACs=+hmac-sha1 root@169.254.199.99
 ```
 
-Einfacher ist der `~/.ssh/config`-Block aus [SSH-ACTIVATION.md](SSH-ACTIVATION.md) (dann `ssh nbt`). Kommt die
-Passwortabfrage, ist SSH freigeschaltet. Das Root-Passwort steht bewusst nicht in diesem Repo (siehe
-„Credentials" in [SSH-ACTIVATION.md](SSH-ACTIVATION.md)).
+Easier is the `~/.ssh/config` block from [SSH-ACTIVATION.md](SSH-ACTIVATION.md) (then just `ssh nbt`). If the password
+prompt appears, SSH is enabled. The root password is deliberately not stored in this repo (see "Credentials" in
+[SSH-ACTIVATION.md](SSH-ACTIVATION.md)).
 
-## SSH später wieder schließen
+## Closing SSH again later
 
-- Job **`steuern_ssh_deaktivieren`**, oder **`steuern_routine`** mit Argument **`TELNET_ZUGANG_AUS`**, danach
-  NBT-Reset über den ZGW.
+- The job **`steuern_ssh_deaktivieren`**, or **`steuern_routine`** with the argument **`TELNET_ZUGANG_AUS`**, then an
+  NBT reset via the ZGW.
 
-## Fehlerbilder kurz
+## Error patterns in brief
 
-| Symptom | Ursache / Abhilfe |
+| Symptom | Cause / remedy |
 |---|---|
-| `IFH-0018`, `IFH-0003`, `IFH-0010` | Interface/Verbindung: `EDIABAS.INI` auf ENET, IP, nur ein Adapter, kein VPN |
-| Job läuft, aber `JOB_STATUS ≠ OKAY` | falsche SGBD geladen – andere PRG probieren (Schritt 2) |
-| Antwort `7F 27` / `7F 31` / `7F 2E` | SecurityAccess nötig – ohne Key kein Tool32-Weg → Methode A |
-| kein `*ssh*`-Job vorhanden | auf diesem Stand nicht unterstützt → Methode C (HU Tool 2.6) / A |
+| `IFH-0018`, `IFH-0003`, `IFH-0010` | interface/connection: `EDIABAS.INI` on ENET, IP, one adapter only, no VPN |
+| job runs but `JOB_STATUS ≠ OKAY` | wrong SGBD loaded — try another PRG (step 2) |
+| response `7F 27` / `7F 31` / `7F 2E` | SecurityAccess needed — no Tool32 route without the key → method A |
+| no `*ssh*` job present | not supported on this level → method C (HU Tool 2.6) / A |
 
 ---
 
-Nächster Schritt, falls Tool32 nicht greift: die **USB-BIN-Methode** (HU Tool 2.6, Stick eingesteckt lassen und neu
-starten → Port 31) aus [SSH-ACTIVATION.md](SSH-ACTIVATION.md).
+Next step if Tool32 does not work: the **USB-BIN method** (HU Tool 2.6, leave the stick inserted and restart → port
+31) from [SSH-ACTIVATION.md](SSH-ACTIVATION.md).
