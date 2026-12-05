@@ -215,6 +215,14 @@ def list_entries(nbt, remote_dir):
             if not name or name in (".", ".."):
                 continue
             full = directory + "/" + name
+            # Guard (#21): a name that was not valid UTF-8 now contains U+FFFD, so it no longer matches the real bytes
+            # on the device. Any `test`/`cat` we build from it would fail and the entry would look like a device file.
+            # Flag it explicitly instead, so a non-UTF-8 name is visible in the output, not silently skipped.
+            if "�" in name:
+                entries.append({"path": full, "kind": "u", "link_target": ""})
+                print("  warning: undecodable (non-UTF-8) name under %s: %r - skipped, not backed up"
+                      % (directory, name))
+                continue
             q = shquote(full)
             # One classifying read per entry. Symlink first (test -f follows the link, so we must ask -L first).
             if nbt.run("test -L %s" % q, check=False)[0] == 0:
@@ -264,6 +272,10 @@ def backup_file(nbt, entry, base, out_dir, max_file_bytes, verify, retries, idle
     if entry["kind"] == "l":
         record.update(status="symlink", link_target=entry["link_target"])
         print("  %10s  symlink  %s -> %s" % ("", rel, entry["link_target"]))
+        return record
+    if entry["kind"] == "u":
+        record["status"] = "undecodable_name"
+        print("  %10s  skip     %s (undecodable non-UTF-8 name)" % ("", rel))
         return record
     if entry["kind"] == "o":
         record["status"] = "not_regular"
@@ -363,15 +375,19 @@ def backup(nbt, remote_dir, out_dir, max_file_bytes, verify, retries, idle_timeo
     entries = list_entries(nbt, remote_dir)
     base = remote_dir.rstrip("/")
     regular = [e for e in entries if e["kind"] == "f"]
+    undecodable = [e for e in entries if e["kind"] == "u"]
     print("\n[%s] %d entries under %s (%d regular files)"
           % ("list" if list_only else "backup", len(entries), remote_dir, len(regular)))
+    if undecodable:
+        print("  WARNING: %d entr%s have an undecodable (non-UTF-8) name and cannot be backed up by this tool"
+              % (len(undecodable), "y" if len(undecodable) == 1 else "ies"))
 
     if list_only:
         manifest = []
         for e in entries:
             rel, _ = _safe_rel(base, e["path"])
             size = remote_size(nbt, e["path"]) if e["kind"] == "f" else None
-            kind = {"f": "file", "l": "link", "o": "other"}[e["kind"]]
+            kind = {"f": "file", "l": "link", "o": "other", "u": "undecodable"}[e["kind"]]
             extra = (" -> " + e["link_target"]) if e["kind"] == "l" else ""
             print("  %-6s %10s  %s%s" % (kind, "?" if size is None else size, rel, extra))
             manifest.append({"path": rel, "kind": e["kind"], "size_remote": size,
@@ -484,8 +500,9 @@ def main(argv=None):
     print("BACKUP: %d/%d regular files ok; %d bytes -> %s"
           % (ok, report["regular_files"], report["total_bytes"], os.path.abspath(out_dir)))
     print("manifest: %s" % os.path.abspath(manifest_path))
-    # Exit 0 only when every regular file was backed up ok (vacuously true when there are none).
-    return 0 if ok == report["regular_files"] else 1
+    # Exit 0 only when every regular file was backed up ok (vacuously true when there are none) and no entry had an
+    # undecodable name that this tool could not reach.
+    return 0 if ok == report["regular_files"] and counts.get("undecodable_name", 0) == 0 else 1
 
 
 if __name__ == "__main__":
