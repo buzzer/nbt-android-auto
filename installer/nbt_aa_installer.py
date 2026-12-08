@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 """NBT Android Auto installer.
 
-Writes the Android Auto / CarPlay package (service + iDrive "Android Auto / CarPlay" entry under Multimedia) to a BMW
-NBT head unit over SSH. The user only enters the head unit's IP address and the root password (and, if the search does
+Writes the CarPlay / Android Auto package (service + iDrive entry "CarPlay / Android Auto" under ConnectedDrive) to a
+BMW NBT head unit over SSH. The user only enters the head unit's IP address and the root password (and, if the search does
 not find it, the address of the car's gateway); nothing is stored on the computer.
 
 What it changes on the head unit (and nothing else):
-  /var/opt/hmi/data/rw/NbtAndroidAutoRT/        service binaries, certificates, boot.sh, restart.sh, iap.sh (sound as
-                                                "iPod over Bluetooth"), mfl.map (skip keys), vid.dpi, decoder.hw
-                                                (hardware decoding, first install only), gateway (the car's gateway
-                                                address for "Restart NBT", if found), logs/, journal/, snapshots/
-                                                (written by the "restart" button), carplay/ (iPhone pairing)
+  /var/opt/hmi/data/rw/NbtAndroidAutoRT/        service binaries, certificates, boot.sh, restart.sh, vid.dpi, gateway
+                                                (the car's gateway address for "Restart system", if found), the
+                                                settings files of the iDrive page, logs/, snapshots/,
+                                                carplay/ (iPhone pairing)
   /var/opt/hmi/data/rw/Plugins/NbtAndroidAuto/  HMI plugin (menu entry)
 Every file is written as <name>.tmp, read back and compared byte by byte, and only then renamed into place, so a
 running HMI never sees a half-written file. Uninstall removes exactly these two directories.
@@ -91,17 +90,23 @@ T = {
                         'about a minute.'),
     'ask_restart': ('Installiert. Der Menuepunkt erscheint erst nach einem Neustart des NBT. Jetzt neu starten?',
                     'Installed. The menu entry only appears after a restart of the NBT. Restart now?'),
-    'restart_not_installed': ('Neustart nicht moeglich: Das Programm dafuer (nbt_reset) ist nicht auf dem NBT. Zuerst '
-                              '"Installieren / Aktualisieren" ausfuehren.',
-                              'Cannot restart: the program for it (nbt_reset) is not on the NBT. Run "Install / '
-                              'Update" first.'),
-    'restart_sending': ('Sende den Neustart ueber das Gateway %s ...', 'Sending the restart through the gateway %s ...'),
-    'restart_failed': ('Das NBT hat den Neustart nicht angenommen. Stimmt die Gateway-Adresse?',
-                       'The NBT did not accept the restart. Is the gateway address right?'),
-    'restart_dropped': ('Die Verbindung ist beim Senden abgerissen: Das NBT startet vermutlich neu.',
-                        'The connection dropped while sending: the NBT is probably restarting.'),
-    'done_restart': ('Das NBT startet neu. Danach: Multimedia -> Android Auto / CarPlay.',
-                     'The NBT is restarting. Then: Multimedia -> Android Auto / CarPlay.'),
+    'ask_restart_removed': ('Entfernt. Der Menuepunkt verschwindet erst nach einem Neustart des NBT. Jetzt neu starten?',
+                            'Removed. The menu entry only disappears after a restart of the NBT. Restart now?'),
+    'restart_sending': ('Sende den Neustart direkt an das Gateway %s ...',
+                        'Sending the restart straight to the gateway %s ...'),
+    'restart_no_gateway': ('Das Gateway %s ist nicht erreichbar (%s). Stimmt die Adresse, ist die Zuendung an?',
+                           'The gateway %s cannot be reached (%s). Is the address right, is the ignition on?'),
+    'restart_refused': ('Das NBT hat den Neustart abgelehnt (Antwort 7F 11 %02X).',
+                        'The NBT refused the restart (answer 7F 11 %02X).'),
+    'restart_no_answer': ('Das Gateway %s hat den Neustart nicht bestaetigt.',
+                          'The gateway %s did not confirm the restart.'),
+    'done_restart': ('Das NBT startet neu.', 'The NBT is restarting.'),
+    'guard_was': ('HINWEIS: Der Neustart-Schutz hatte den automatischen Start abgeschaltet (%s). Das NBT war mehrmals '
+                  'kurz nach dem Start des Dienstes neu gestartet. Der Schutz ist jetzt zurueckgesetzt. Tritt es wieder '
+                  'auf: Telefon abstecken und die Diagnose-Logs melden.',
+                  'NOTE: the restart guard had switched the automatic start off (%s). The head unit had restarted '
+                  'several times shortly after the service started. The guard is reset now. If it happens again: '
+                  'unplug the phone and report the diagnostic logs.'),
     'version_unknown': ('unbekannt (steht nicht mehr im Systemlog; nach einem NBT-Neustart steht sie wieder drin)',
                         'unknown (no longer in the system log; it is there again after a restart of the NBT)'),
     'clock_wrong': ('WARNUNG: Die Uhr des NBT steht auf %s. Mit falschem Datum bricht Android Auto die Verbindung zum '
@@ -111,28 +116,17 @@ T = {
     'intro': ('Laptop per Ethernet (ENET) mit dem Auto verbinden, Zuendung an, IP und root-Passwort eingeben.',
               'Connect the laptop to the car via Ethernet (ENET), ignition on, enter IP and root password.'),
     'confirm_uninstall': ('Android Auto wirklich vom NBT entfernen?', 'Really remove Android Auto from the NBT?'),
-    'done_install': ('Fertig. Jetzt das NBT neu starten (Knopf "NBT neu starten"). Danach: Multimedia -> Android Auto '
-                     '/ CarPlay.',
-                     'Done. Now restart the NBT ("Restart NBT" button). Then: Multimedia -> Android Auto / CarPlay.'),
-    'done_uninstall': ('Entfernt. Nach dem naechsten iDrive-Neustart ist der Menuepunkt weg.',
-                       'Removed. The menu entry is gone after the next iDrive restart.'),
+    'old_package': ('Auf dem NBT liegt ein Paket von 2026.11.28 oder aelter (%s). Dieses Paket hat andere Dateien und '
+                    'einen anderen Menueplatz: bitte zuerst "Deinstallieren", das NBT neu starten und dann noch einmal '
+                    '"Installieren / Aktualisieren". Es wurde nichts geschrieben.',
+                    'The head unit has a package of 2026.11.28 or older (%s). This package has other files and another '
+                    'menu place: please click "Uninstall" first, restart the NBT and then click "Install / Update" '
+                    'again. Nothing was written.'),
+    'done_install': ('Fertig. Jetzt das NBT neu starten (Knopf "NBT neu starten"). Danach im iDrive: %s.',
+                     'Done. Now restart the NBT ("Restart NBT" button). Then in iDrive: %s.'),
+    'done_uninstall': ('Entfernt. Nach dem naechsten Neustart des NBT ist der Menuepunkt weg.',
+                       'Removed. The menu entry is gone after the next restart of the NBT.'),
     'busy': ('Bitte warten ...', 'Please wait ...'),
-    'sound_hint': ('Ton: Android Auto erscheint unter Multimedia als Apple-Geraet "Android Auto" (Titel, Cover, Skip). '
-                   'Dafuer das Telefon per USB anstecken und danach per Bluetooth verbinden. War Bluetooth schon vorher '
-                   'verbunden: Bluetooth am Telefon einmal aus- und wieder einschalten.',
-                   'Sound: Android Auto shows up under Multimedia as Apple device "Android Auto" (title, cover, skip). '
-                   'Plug the phone in by USB, then connect it by Bluetooth. If Bluetooth was connected before: switch '
-                   'Bluetooth on the phone off and on once.'),
-    'carplay_hint': ('CarPlay: iPhone per USB anstecken ("Vertrauen" bestaetigen). Fuer den Ton das iPhone zusaetzlich per '
-                     'Bluetooth koppeln und im Auto nur "Audio" aktivieren (Telefon 1 / Telefon 2 aus); der Ton laeuft '
-                     'dann ueber denselben Apple-Eintrag "Android Auto".',
-                     'CarPlay: plug the iPhone in by USB (confirm "Trust"). For sound, also pair the iPhone by Bluetooth '
-                     'and enable only "Audio" for it in the car (Telephone 1 / Telephone 2 off); the sound then plays '
-                     'through the same Apple entry "Android Auto".'),
-    'decoder_hint': ('Bild: 1280 Pixel breit ueber den Hardware-Decoder des Autos. Umschalten auf Software: Knopf '
-                     '"Decoder" auf der Seite, gilt nach einem NBT-Neustart.',
-                     'Picture: 1280 pixels wide through the hardware decoder of the car. Switch to software: "Decoder" '
-                     'button on the page, applies after an NBT restart.'),
     'gateway_found': ('Gateway des Autos gefunden und gespeichert (fuer "NBT neu starten"): %s',
                       'Found and stored the gateway of the car (for "Restart NBT"): %s'),
     'gateway_missing': ('Gateway des Autos nicht gefunden: "NBT neu starten" auf der Seite geht erst, wenn seine '
@@ -164,9 +158,10 @@ def tr(key):
 # Who wrote what. Valentin Radu's permission for binary releases wants his notice, the full text of the permission and
 # the link to the source wherever the software shows such information: at the start and under "Credits".
 SOURCE_URL = 'https://github.com/JayJay3071/nbt-android-auto'
-CREDITS = ('Sharp picture and hardware decoding (nbt_decoder), CarPlay (nbt_carplay) and the head unit reset '
-           '(nbt_reset): Copyright (c) 2026 Valentin Radu <valentin.radu@valinet.ro>, '
-           'https://github.com/valinet/nbt-android-auto\n'
+CREDITS = ('Since 2026.12.08 this package is built on Valentin Radu\'s fork, https://github.com/valinet/nbt-android-auto: '
+           'the picture (nbt_decoder), CarPlay (nbt_carplay), the sound through the car, calls, the instrument '
+           'cluster\'s lists, the iDrive pages and the head unit reset (nbt_reset) are his work. '
+           'Copyright (c) 2026 Valentin Radu <valentin.radu@valinet.ro>\n'
            'Android Auto core and controller code: NBT-AAD, Copyright (c) 2026 nanaisu, '
            'https://github.com/Sq00ky/Supra-iDrive6-Android-Auto\n'
            'Source of everything, licenses: ' + SOURCE_URL)
@@ -327,33 +322,65 @@ def versions(nbt, log, root=''):
     return '\n'.join(lines) + '\n\n' + text
 
 
-def restart(nbt, log, root='', gateway=''):
-    """Restart of the head unit as the page's "Restart NBT" does it: nbt_reset from the package sends the diagnostic
-    reset through the car's gateway. Never /sbin/shutdown: that locks the boot until the battery is disconnected."""
-    tool = RT_DIR + '/nbt_reset'
-    if root or nbt.run("test -x '%s'" % tool, check=False)[0] != 0:
-        raise InstallError(tr('restart_not_installed'))
-    if not gateway:
-        _, out, _ = nbt.run("cat '%s/gateway'" % RT_DIR, check=False)
-        try:
-            gateway = checked_gateway(out.decode('ascii', 'replace'))
-        except InstallError:
-            gateway = ''
+def reset_head_unit(gateway, timeout=5.0):
+    """Restart of the head unit from this computer: UDS 11 01 (hardReset) to the head unit (0x63) through the HSFZ port
+    6801 of the car's gateway. The same request as the page's "Restart NBT" (nbt_reset on the head unit,
+    src/idrive/reboot/nbt_reset.c) and Tool32's STEUERGERAETE_RESET; nothing has to be installed on the head unit for
+    it, and no login is needed. Never /sbin/shutdown: that locks the boot until the battery is disconnected."""
+    def exact(sock, count):
+        data = b''
+        while len(data) < count:
+            piece = sock.recv(count - len(data))
+            if not piece:
+                raise ConnectionError('connection closed')
+            data += piece
+        return data
+
+    request = struct.pack('>IH', 4, 0x0001) + bytes((0xF4, 0x63, 0x11, 0x01))   # tester F4 -> head unit 63
+    try:
+        with socket.create_connection((gateway, 6801), timeout=timeout) as sock:
+            sock.settimeout(timeout)
+            sock.sendall(request)
+            for _ in range(8):
+                length, control = struct.unpack('>IH', exact(sock, 6))
+                if length < 2 or length > 256:
+                    break
+                body = exact(sock, length)
+                if control == 0x0002:                       # the gateway's ack of our request
+                    continue
+                if length >= 4 and body[2:4] == b'\x51\x01':
+                    return                                  # accepted, the head unit reboots
+                if length >= 5 and body[2:4] == b'\x7f\x11':
+                    if body[4] == 0x78:                     # responsePending
+                        continue
+                    raise InstallError(tr('restart_refused') % body[4])
+                break
+    except OSError as exc:                                  # no route, refused, timeout, closed
+        raise InstallError(tr('restart_no_gateway') % (gateway, exc))
+    raise InstallError(tr('restart_no_answer') % gateway)
+
+
+def stored_gateway(nbt, root=''):
+    """The gateway address the installer stored on the head unit, '' if there is none."""
+    _, out, _ = nbt.run("cat '%s/gateway'" % (root + RT_DIR), check=False)
+    try:
+        return checked_gateway(out.decode('ascii', 'replace'))
+    except InstallError:
+        return ''
+
+
+def restart(host, log, gateway='', stored=None):
+    """"Restart NBT": the gateway from the field, else searched from this computer, else stored() (the address kept
+    on the head unit, which needs the login), then the reset straight to the gateway. Works with nothing installed."""
     if not gateway:
         log(tr('gateway_searching'))
-        gateway = find_gateway(nbt.client.get_transport().getpeername()[0])
+        gateway = find_gateway(host)
+    if not gateway and stored:
+        gateway = stored()
     if not gateway:
         raise InstallError(tr('gateway_search_none'))
     log(tr('restart_sending') % gateway)
-    try:
-        code, out, err = nbt.run("LD_LIBRARY_PATH=/lib:/usr/lib:/opt/sys/lib:/boot/lib:/opt/hmi/lib '%s' %s"
-                                 % (tool, gateway), timeout=30, check=False)
-    except (InstallError, paramiko.SSHException, EOFError, OSError):
-        log(tr('restart_dropped'))
-        return
-    log((out + err).decode('utf-8', 'replace').rstrip())
-    if code != 0:
-        raise InstallError(tr('restart_failed'))
+    reset_head_unit(gateway)
     log(tr('done_restart'))
 
 
@@ -394,7 +421,11 @@ def install(nbt, log, root='', gateway=''):
     preflight(nbt, log, root)
     versions(nbt, log, root)
     nbt.run("chmod 700 '%s'" % (root + RT_DIR))
-    had_decoder = nbt.run("test -f '%s/nbt_decoder'" % (root + RT_DIR), check=False)[0] == 0
+    # The package up to 2026.11.28 (sound as a Bluetooth music device: iap.sh) has other programs, settings files and
+    # another menu place. This one has only been installed on a head unit without it, so it does not go on top of it.
+    if nbt.run("test -f '%s/iap.sh'" % (root + RT_DIR), check=False)[0] == 0:
+        _, old, _ = nbt.run("cat '%s/VERSION'" % (root + RT_DIR), check=False)
+        raise InstallError(tr('old_package') % (old.decode('ascii', 'replace').strip() or '?'))
     # the manifest of the plugin goes last: the HMI must never see a half package
     files = sorted(manifest['files'], key=lambda e: e['target'].endswith('.manifest'))
     for entry in files:
@@ -404,19 +435,12 @@ def install(nbt, log, root='', gateway=''):
     dpi = root + RT_DIR + '/vid.dpi'
     nbt.run("test -f '%s' || echo 100 > '%s'" % (dpi, dpi))
     nbt.run("rm -f '%s/disabled'" % (root + RT_DIR))
-    if any(e['target'].endswith('/iap.sh') for e in files):
-        # Android Auto sound as "iPod over Bluetooth": on with every install / update (off: touch iap.off on the NBT)
-        nbt.run("rm -f '%s/iap.off'" % (root + RT_DIR))
-        log(tr('sound_hint'))
-    if any(e['target'].endswith('/nbt_decoder') for e in files):
-        if not had_decoder:
-            # The first install of the 1280-wide picture path decodes with the car's own H.264 decoder (fluid on the
-            # developer's car; the CPU path loads the head unit fully). Later installs keep what the "Decoder" button
-            # on the page chose. nbt_decoder falls back to the CPU by itself if the car refuses the decoder.
-            nbt.run("touch '%s/decoder.hw'" % (root + RT_DIR))
-        log(tr('decoder_hint'))
-    if any(e['target'].endswith('/nbt_carplay') for e in files):
-        log(tr('carplay_hint'))
+    # the restart guard of boot.sh ("<fast starts> <starts skipped>"): an install / update gives it a fresh start
+    _, guard, _ = nbt.run("cat '%s/boot.guard'" % (root + RT_DIR), check=False)
+    guard = guard.decode('ascii', 'replace').split()
+    if len(guard) == 2 and guard[1].isdigit() and int(guard[1]) > 0:
+        log(tr('guard_was') % ' '.join(guard))
+    nbt.run("rm -f '%s/boot.guard'" % (root + RT_DIR))
     if any(e['target'].endswith('/nbt_reset') for e in files) and not root:
         # an address the user gave wins (it also replaces a stored one); else a stored one stays; else the search
         gateway_file = RT_DIR + '/gateway'
@@ -433,13 +457,27 @@ def install(nbt, log, root='', gateway=''):
     nbt.run("echo '%s' > '%s/VERSION'" % (manifest.get('version', '?'), root + RT_DIR))
     _, out, _ = nbt.run("ls -l '%s' '%s'" % (root + RT_DIR, root + PLUGIN_DIR), check=False)
     log(out.decode('utf-8', 'replace').rstrip())
-    log(tr('done_install'))
+    log(tr('done_install') % menu_place(files))
+
+
+def menu_place(files):
+    """Where iDrive shows the entry, from the plugin description in the package: its menu and its name."""
+    for entry in files:
+        if entry['target'].endswith('/NbtAndroidAuto.xml'):
+            text = entry['data'].decode('utf-8', 'replace')
+            found = re.search(r'<pluginApp applicationType="(\w+)"[^>]*\btext="([^"]+)"', text)
+            if found:
+                menu = {'OnlineServices': 'ConnectedDrive'}.get(found.group(1), found.group(1))
+                return '%s -> %s' % (menu, found.group(2))
+    return 'ConnectedDrive -> CarPlay / Android Auto'
 
 
 def uninstall(nbt, log, root=''):
+    """Removes the two folders. Returns the gateway address that was stored there ('' if none), for a restart."""
     preflight_root = root + '/var/opt/hmi/data/rw'
     if nbt.run("test -d '%s'" % preflight_root, check=False)[0] != 0:
         raise InstallError('HMI data directory not found.')
+    gateway = stored_gateway(nbt, root)
     nbt.run("test -d '%s' && touch '%s/disabled'" % (root + RT_DIR, root + RT_DIR), check=False)
     if not root:
         log('  stopping the Android Auto service')
@@ -456,6 +494,7 @@ def uninstall(nbt, log, root=''):
         if still:
             raise InstallError('Could not remove ' + directory)
     log(tr('done_uninstall'))
+    return gateway
 
 
 def save_logs(nbt, log, target_zip, root=''):
@@ -467,9 +506,11 @@ def save_logs(nbt, log, target_zip, root=''):
     sources += ['/fs/ram3/nbt-aa-plugin.log', '/fs/ram3/nbt-aa-boot.log', '/fs/ram3/nbt-aa-state', '/fs/ram3/nbt-cluster.log',
                 '/fs/ram3/nbt-aa-native/iap.log', '/fs/ram3/nbt-aa-native/btipod.log',
                 '/fs/ram3/nbt-aa-native/sound.log', root + RT_DIR + '/iap.off',
+                '/fs/ram3/nbt-aa-native/native.log', '/fs/ram3/nbt-a2i-shim.log', '/fs/ram3/nbt-cp-bt-mode',
                 '/fs/ram3/nbt-aa-native/decoder.notes', '/fs/ram3/nbt-reboot.log', root + RT_DIR + '/gateway',
                 root + RT_DIR + '/VERSION', root + RT_DIR + '/vid.dpi',
-                root + RT_DIR + '/sessions.log', root + RT_DIR + '/sessions.log.1']
+                root + RT_DIR + '/sessions.log', root + RT_DIR + '/sessions.log.1',
+                root + RT_DIR + '/boot.guard', root + RT_DIR + '/boot.guard.log']
     count = 0
     with zipfile.ZipFile(target_zip, 'w', zipfile.ZIP_DEFLATED) as archive:
         archive.writestr('versions.txt', versions(nbt, log, root))
@@ -501,6 +542,18 @@ def run_cli(args):
     if args.cli == 'credits':
         print(credits_text())
         return
+    if args.cli == 'restart':
+        def stored():   # only when the gateway is neither given nor found: ask the head unit, which needs the login
+            if paramiko is None:
+                return ''
+            secret = None if args.key else getpass.getpass('%s %s@%s: ' % (tr('password'), args.user, args.host))
+            nbt = Nbt(args.host, args.port, args.user, password=secret, key_file=args.key)
+            try:
+                return stored_gateway(nbt)
+            finally:
+                nbt.close()
+        restart(args.host, print, checked_gateway(args.gateway), stored)
+        return
     if paramiko is None:
         sys.exit(tr('no_paramiko'))
     password = None if args.key else getpass.getpass('%s %s@%s: ' % (tr('password'), args.user, args.host))
@@ -511,8 +564,6 @@ def run_cli(args):
                       args.root)
         elif args.cli == 'install':
             install(nbt, print, args.root, checked_gateway(args.gateway))
-        elif args.cli == 'restart':
-            restart(nbt, print, args.root, checked_gateway(args.gateway))
         else:
             uninstall(nbt, print, args.root)
     finally:
@@ -562,8 +613,8 @@ def run_gui(args):
             if item.startswith('\0gateway '):
                 fields['gateway'].set(item.split(' ', 1)[1])
                 continue
-            if item == '\0askrestart':
-                if messagebox.askyesno(APP_NAME, tr('ask_restart')):
+            if item.startswith('\0askrestart '):
+                if messagebox.askyesno(APP_NAME, tr(item.split(' ', 1)[1])):
                     start('restart')
                 continue
             output.configure(state='normal')
@@ -573,7 +624,7 @@ def run_gui(args):
         root.after(100, pump)
 
     def start(action, extra=None):
-        if paramiko is None:
+        if paramiko is None and action != 'restart':
             messagebox.showerror(tr('error'), tr('no_paramiko'))
             return
         try:
@@ -591,20 +642,36 @@ def run_gui(args):
             widget.configure(state='disabled')
         log('--- ' + time.strftime('%H:%M:%S') + ' ' + tr('busy'))
 
+        def stored():   # "Restart NBT" with no gateway given or found: the address kept on the head unit
+            if paramiko is None or not (password or args.key):
+                return ''
+            try:
+                connection = Nbt(host, port, user, password=password or None, key_file=args.key, log=log)
+            except InstallError:
+                return ''
+            try:
+                return stored_gateway(connection)
+            finally:
+                connection.close()
+
         def work():
             nbt = None
-            installed = False
+            ask = ''
             try:
+                if action == 'restart':   # straight to the gateway: no login, nothing installed needed
+                    restart(host, log, gateway, stored)
+                    return
                 nbt = Nbt(host, port, user, password=password or None, key_file=args.key, log=log)
                 if action == 'logs':
                     save_logs(nbt, log, extra, args.root)
                 elif action == 'install':
                     install(nbt, log, args.root, gateway)
-                    installed = not args.root
-                elif action == 'restart':
-                    restart(nbt, log, args.root, gateway)
+                    ask = '' if args.root else 'ask_restart'
                 else:
-                    uninstall(nbt, log, args.root)
+                    kept = uninstall(nbt, log, args.root)
+                    if kept and not gateway:
+                        messages.put('\0gateway ' + kept)   # the folder with it is gone: keep it in the field
+                    ask = '' if args.root else 'ask_restart_removed'
             except InstallError as exc:
                 log('%s: %s' % (tr('error'), exc))
             except Exception as exc:  # unexpected: show it instead of dying silently
@@ -613,8 +680,8 @@ def run_gui(args):
                 if nbt:
                     nbt.close()
                 messages.put('\0done')
-                if installed:
-                    messages.put('\0askrestart')
+                if ask:
+                    messages.put('\0askrestart ' + ask)
 
         threading.Thread(target=work, daemon=True).start()
 
