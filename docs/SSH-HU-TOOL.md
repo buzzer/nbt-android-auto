@@ -86,5 +86,5 @@ That confirms SSH root. The root password is deliberately not stored in this rep
 
 ## Afterwards (context only, outside the SSH test)
 
-For the menu entry *Multimedia → Android Auto / CarPlay*, #58 says you additionally need the **FA code 6NR** (besides
+For the menu entry *ConnectedDrive → CarPlay / Android Auto*, #58 says you additionally need the **FA code 6NR** (besides
 6NH), coded in E-Sys. That concerns the later CarPlay installation, not the SSH activation.

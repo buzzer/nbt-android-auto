@@ -67,8 +67,10 @@ Open the case and attach a USB-serial adapter (**115200 bps, 8N1, no flow contro
 From the unit's own `syset` configuration shell you set the debug flag and reboot — no SecurityAccess key, no paid
 tool, no HU Tool. The flag on the **original NBT** is `SYS_DEBUG` (community reports: `sysetshell` → `connect` →
 `login …` → `setk SYS_DEBUG=0x01` → `store` → `exit`, then reboot; NBT Evo uses `sysetshellevo` and a different
-value, out of scope here). The login name and the root password are **not** reproduced in this repo (see "Credentials"
-below).
+value, out of scope here). The root password is **not** reproduced in this repo (see "Credentials" below); the
+`syset` login name, the exact pinout and the full command sequence are now documented upstream in
+[docs/SSH-ACCESS-SERIAL.md](SSH-ACCESS-SERIAL.md) (merged from `JayJay3071/nbt-android-auto`, 2026-12-08),
+including the ISTA fault this leaves behind and how to clear it.
 
 This is the only genuinely free route that does **not** depend on either the HU Tool or the SecurityAccess key, so it
 is the fallback when B and C fail. The cost is disassembly (warranty/risk) and finding the UART pads. Reports in the
@@ -80,9 +82,17 @@ run `shutdown` (reboot only via the ZGW reset or the sleep cycle). Only if A–C
 E-Sys has no SSH-enable job; FDL only changes NCD parameters, not sshd. E-Sys is used here only for the coding
 backup/restore and as a recode fallback.
 
+### G. Bimmerfest "Enable SSH" guide — community path, mechanism unconfirmed
+Upstream's `README.md` (merged 2026-12-08) now lists a third community route alongside FeatureInstaller and the
+serial method: the [Enable SSH guide on Bimmerfest](https://www.bimmerfest.com/threads/enable-ssh.1495527/), reported
+by upstream as used successfully by a community member. The underlying mechanism (paid tool, PRG job, or something
+else) is not stated in that thread summary, so it cannot yet be mapped onto A–F above — read the thread before relying
+on it, and update this section once it is clear which method it actually is.
+
 ### Are there other free routes? (research, 2026-12)
-A fresh search of the community sources turned up **no fourth mechanism** for the original NBT beyond the ones above.
-What exists maps onto B/C/E:
+A fresh search of the community sources turned up **no fourth mechanism** for the original NBT beyond the ones above
+(the Bimmerfest guide in method G is a fourth *reported* route, but its mechanism is still unconfirmed — see there).
+What is confirmed maps onto B/C/E:
 - **Tool32 `steuern_ssh_aktivieren`** (method B): widely cited, but for the original NBT it needs a **Level-5 /
   SecurityAccess key**; a PRG-only route over OBD is reported as *"not possible … requires handshake with the unit
   using a level 5 key"*. On the 2022 firmware the job is missing anyway (#49).
@@ -125,7 +135,8 @@ HU Tool 2.6 → `UPD…bin` on FAT32/MBR → sleep cycle or reboot with the stic
 ```
 python3 scripts/nbt_ssh_probe.py --json --compare baseline-before.json --out after-method-c.json
 ```
-If C fails: **FeatureInstaller / flashxcode** (method A), or the UART route (method E).
+If C fails: **FeatureInstaller / flashxcode** (method A), the UART route (method E), or the Bimmerfest guide
+(method G, mechanism unconfirmed).
 
 ### Phase 4 — Data backup (first thing after login, before installing anything)
 ```
