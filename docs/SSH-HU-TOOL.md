@@ -18,11 +18,25 @@ author's documented procedure.
   `sayskill-dot`) and once promised to send it — **the link was never posted in the thread**. Another commenter
   suggested `binunlock.com` instead; that site has only a handful of Trustpilot reviews and no independent
   confirmation it serves an unmodified HU Tool 2.6, and the very next reply in the same thread (`OrpheeGT`) repeated
-  the brick warning above. The Bimmerfest "Enable SSH" thread that `README.md` also points to
-  (<https://www.bimmerfest.com/threads/enable-ssh.1495527/>) could not be checked for this review — it sits behind
-  that forum's bot/AI paywall (TollBit, HTTP 402) for automated fetches; read it yourself while logged in if you want
-  a second opinion. Treat any copy you do find as unverified: check its hash against VirusTotal yourself before
-  running it, ideally in an isolated VM, never on a machine you can't afford to lose.
+  the brick warning above. Treat any copy you do find as unverified: check its hash against VirusTotal yourself
+  before running it, ideally in an isolated VM, never on a machine you can't afford to lose.
+- **A trusted Bimmerfest member directly disputes that this `.bin` enables SSH at all.** The Bimmerfest thread
+  ["Enable SSH"](https://www.bimmerfest.com/threads/enable-ssh.1495527/) (read via a PDF export, since the thread
+  itself sits behind that forum's bot/AI paywall for automated fetches) has the same original poster describing this
+  exact procedure — `HU TOOLS → Patching → NBT-SSH → Generate` — and linking a Mega.nz folder with the tool; a
+  decompile of the generated `.bin`'s `plugin_cb_main` posted there is the one quoted above (`pfctl -d`; `sshd -p
+  31`; loop). But `shawnsheridan` (69,000+ posts, member since 2009) states flatly in the same thread: **"HUTool does
+  NOT make a .bin file to enable SSH. ... The .bin file you created is to patch FSC Certificates, not Enable SSH."**
+  and that Feature Installer is "the only option I am aware of" to simply enable SSH. A third poster (`galileochina`)
+  tried the same generate-and-rename steps and got a suspiciously small ~10 KB `.bin`, doubted it would work, and
+  never risked using it. This project's own issue #58 (same car model) reports success with this exact method, so
+  the decompiled `sshd -p 31` loop is plausibly real for at least some HU Tool version/menu option — but the
+  community itself has not resolved whether "NBT-SSH" in the Patching menu reliably produces that, or produces an
+  FSC-certificate patch instead depending on version/selection. Distribution in that thread is almost entirely by
+  private message (dozens of "PM sent." replies since October 2026), not public, hash-checkable links, so none of
+  the copies in circulation there are independently cross-verified either. (Also noted there: a separate free tool,
+  "Bavarian SSH Client", is reported working — but only for **NBT Evo**, not the original HU_NBT this project and
+  your car use.)
 - **Order of the backups** (the data backup needs SSH already running, so it only happens **after** this method):
   - **Beforehand (Phase 0, no SSH):** back up the SVT, FA and HU coding (CAFD/NCD) with E-Sys — the only backup
     possible now, and the basis for recovery.
