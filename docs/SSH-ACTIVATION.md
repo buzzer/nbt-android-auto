@@ -134,8 +134,37 @@ right lock located but opaque.**
 **Effort estimate, revised again:** the hoped-for shortcut (plain Java decompilation) led to the wrong subsystem; the
 right target (`nbt.prg`) is now precisely located but back to needing specialized BEST/2 tooling rather than
 mainstream Java reverse-engineering. Net: somewhere between the two earlier estimates — concretely scoped (one
-specific file, already in hand, no further acquisition needed) but not as easy as hoped. Not pursued further in this
-review.
+specific file, already in hand, no further acquisition needed) but not as easy as hoped.
+
+**BEST/2 tooling check (2026-12-08): harder than hoped, plausibly a dead end.** `nbt.prg` is compiled EDIABAS SGBD
+bytecode (BEST/2 source → BEST/1 → compiled binary, per the chain below). Three sources checked:
+
+- **`radelbro/BimmerDis`** (active, 39 stars) XOR-decrypts and disassembles `.prg` files to readable job
+  names/comments/result variables with a **raw opcode-level body** (`push`/`pop`/`move`/`xor`/`jpl`-style stack-
+  machine instructions, not decompiled pseudocode) — demonstrated on a real engine-ECU `SEED_KEY` job, so this kind
+  of job is in principle traceable by hand once disassembled. **But** its one documented failure case is a UDS-
+  generation ECU file (DS2 no longer applies) — the tool's confirmed-working set is all **pre-UDS (DS2) ECUs**, and
+  `nbt.prg` is UDS-based, so there is a real chance it does not run cleanly against it at all. Untested here.
+- **`uholeschak/ediabaslib` maintainer** (a mainstream EDIABAS reimplementation project) is blunt about the ceiling:
+  *"Best/2 is always converted to Best/1 and then compiled to the .prg... decompilation is basically not really
+  possible. You could only execute the files... You can't 'extract' jobs."* Their only concession: raw data tables
+  can be pulled out, but with no documentation of what the values mean.
+- **A third-party job listing for exactly this file** (`emdzej/ediabasx-docs-sgbd`, provenance/toolchain
+  undocumented) already lists all 112 jobs of `nbt.prg` — and **none is named like a dedicated `SEED_KEY`/
+  `SICHERHEIT` job** (unlike the DS2 engine-ECU example). On a UDS-generation ECU, SecurityAccess most likely lives
+  wrapped inside generic jobs such as `DIAG_SESSION_LESEN`/`DIAGTUNNELLING_UDS` rather than as its own isolated job —
+  harder to locate even if a disassembler works at all.
+- **Separately:** BMW AG has already DMCA-takedown'd one GitHub repo of decompiled EDIABAS SGBD files
+  (`piersholt/ediabas-sgbd`, cited reason: "unauthorized reproduction of its source code"). Private analysis of
+  files from one's own licensed ISTA-P install is a different situation, but **publishing any extracted result**
+  (algorithm, disassembly, job tables) from this repo would carry the same takedown risk.
+
+**Conclusion: likely a dead end, not pursued further.** Combining an untested tool with a documented failure mode on
+exactly this file's generation, an EDIABAS expert's flat "not really possible," and SecurityAccess apparently not
+being its own isolated job on this UDS-era ECU, the realistic effort is open-ended ("weeks, uncertain outcome")
+rather than the earlier "days to weeks" estimate — and even success would be risky to document publicly. Method E
+(serial console, below) remains the recommended path: no software-trust question, no reverse-engineering dependency,
+no legal exposure from publishing results.
 
 ### E. Serial console (UART) on the Jacinto board — invasive fallback, but free and key-independent
 Open the case and attach a USB-serial adapter (**115200 bps, 8N1, no flow control**) to the debug UART (RX/TX/GND).
