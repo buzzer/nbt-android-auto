@@ -32,7 +32,17 @@ author's documented procedure.
   never risked using it. This project's own issue #58 (same car model) reports success with this exact method, so
   the decompiled `sshd -p 31` loop is plausibly real for at least some HU Tool version/menu option — but the
   community itself has not resolved whether "NBT-SSH" in the Patching menu reliably produces that, or produces an
-  FSC-certificate patch instead depending on version/selection. Distribution in that thread is almost entirely by
+  FSC-certificate patch instead depending on version/selection.
+  **Likely resolved (2026-12-08):** inspecting this car's own ISTA-P/PSdZData install (see "Research" under method D
+  in [SSH-ACTIVATION.md](SSH-ACTIVATION.md)) found that BMW's **Secure Feature Activation (SFA)** — the certificate
+  system behind FSC/NCD codes — is a completely separate mechanism from the UDS SecurityAccess that would gate an
+  SSH-enabling diagnostic routine. `shawnsheridan` and the issue #58/this-thread's original poster were plausibly
+  both right, just about two different BMW security subsystems: HU Tool's "NBT-SSH" patch most likely touches SFA
+  (hence "patches FSC Certificates"), while the decompiled `sshd -p 31` loop gets onto the device through the USB
+  software-update loader accepting unsigned/malformed content (the same class of weakness KeenLab's BMW research
+  used for code execution) — a different bypass again, needing no SecurityAccess key at all. Still not independently
+  confirmed end-to-end; noted here as the most consistent explanation found so far, not a proven one.
+  Distribution in that thread is almost entirely by
   private message (dozens of "PM sent." replies since October 2026), not public, hash-checkable links, so none of
   the copies in circulation there are independently cross-verified either. (Also noted there: a separate free tool,
   "Bavarian SSH Client", is reported working — but only for **NBT Evo**, not the original HU_NBT this project and

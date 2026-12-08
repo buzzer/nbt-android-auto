@@ -107,6 +107,36 @@ locally and findable, which is unverified. Not attempted as part of this review;
 would be searching the existing ISTA-P/PSdZData installation for security/seed/key-related components near the NBT
 ECU definitions, and/or an E-Sys trace capture during routine coding.
 
+**That first step was done (2026-12-08), on this car's own `C:\EC-APPS\ISTA\` install — result: wrong lock found,
+right lock located but opaque.**
+
+- `PSdZ/bin/psdz/psdz-core.jar` has a full security package in plain Java bytecode (no native DLL at all):
+  `com.bmw.psdz.security.impl.{FzgSCrypto,FzgSLogic,BasicCrypto}`, a `Seed` data class, and
+  `SecureEcuModeAndSfaJobsBF`/`SecureEcuModeAndSfaBAImpl`. Promising names, but the actual methods
+  (`signChallengeMSM`, `getFZGsecCert`, `verifyVCMData`, `updateTransportKeyList`, a referenced `sec_transkeys.xml`)
+  identify this as BMW's **Secure Feature Activation (SFA)** — the certificate/PKI system (RSA, X.509, AES) behind
+  **FSC/NCD feature-unlock codes** — not the classic UDS SecurityAccess (0x27) seed/key challenge that gates a
+  diagnostic routine like an SSH-enable. Wrong lock: useful to know it's there and fully Java-decompilable, but not
+  what method D needs.
+  - **This incidentally resolves the Bimmerfest contradiction in [SSH-HU-TOOL.md](SSH-HU-TOOL.md):**
+    `shawnsheridan`'s claim that HU Tool's `.bin` "patches FSC Certificates, not enables SSH" lines up exactly with
+    SFA being the system HU Tool most plausibly touches — both sides of that forum disagreement were likely talking
+    about different BMW security subsystems without realizing it.
+- `Ecu/nbt.prg` — the original HU_NBT's own EDIABAS SGBD (the same file loaded in Tool32 for this car's Phase 2
+  test) — **is present** in this install. In classic EDIABAS architecture, an ECU's UDS SecurityAccess seed/key
+  logic for its own jobs is compiled **into the SGBD itself**, not a separate library, which is consistent with
+  Phase 2's finding of no visible SSH/telnet job: `nbt.prg` is opaque **BEST/2 bytecode** (`file` reports plain
+  "data"; `strings` shows nothing readable, no job names at all). `Ediabas/BIN/` holds only the generic EDIABAS
+  engine and transport DLLs (`api32.dll`, `ebas32.dll`, `XEnet32.dll`, ...) — no dedicated security component there
+  either. Opening `nbt.prg` would need a dedicated EDIABAS BEST/2 decompiler (a known but more specialized tool
+  category in the BMW coding community than a general Java decompiler) rather than anything genuinely used so far.
+
+**Effort estimate, revised again:** the hoped-for shortcut (plain Java decompilation) led to the wrong subsystem; the
+right target (`nbt.prg`) is now precisely located but back to needing specialized BEST/2 tooling rather than
+mainstream Java reverse-engineering. Net: somewhere between the two earlier estimates — concretely scoped (one
+specific file, already in hand, no further acquisition needed) but not as easy as hoped. Not pursued further in this
+review.
+
 ### E. Serial console (UART) on the Jacinto board — invasive fallback, but free and key-independent
 Open the case and attach a USB-serial adapter (**115200 bps, 8N1, no flow control**) to the debug UART (RX/TX/GND).
 From the unit's own `syset` configuration shell you set the debug flag and reboot — no SecurityAccess key, no paid
