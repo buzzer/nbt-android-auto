@@ -13,6 +13,16 @@ author's documented procedure.
 - **HU Tool is community software, not a BMW tool.** Issue #58 reports that **cracked/dubious versions have bricked
   head units** and that one mirror contained **malware**. Download the tool only from a source you trust, scan it
   first (VirusTotal), and work at your own risk.
+- **No verified-safe download source is known as of 2026-12-08.** In issue #58, the author who generated the working
+  `UPD01234.bin` was asked three times for a download link (by `karolp1993`, `ebuchiycryptan`, `andriyyavor-dot`,
+  `sayskill-dot`) and once promised to send it — **the link was never posted in the thread**. Another commenter
+  suggested `binunlock.com` instead; that site has only a handful of Trustpilot reviews and no independent
+  confirmation it serves an unmodified HU Tool 2.6, and the very next reply in the same thread (`OrpheeGT`) repeated
+  the brick warning above. The Bimmerfest "Enable SSH" thread that `README.md` also points to
+  (<https://www.bimmerfest.com/threads/enable-ssh.1495527/>) could not be checked for this review — it sits behind
+  that forum's bot/AI paywall (TollBit, HTTP 402) for automated fetches; read it yourself while logged in if you want
+  a second opinion. Treat any copy you do find as unverified: check its hash against VirusTotal yourself before
+  running it, ideally in an isolated VM, never on a machine you can't afford to lose.
 - **Order of the backups** (the data backup needs SSH already running, so it only happens **after** this method):
   - **Beforehand (Phase 0, no SSH):** back up the SVT, FA and HU coding (CAFD/NCD) with E-Sys — the only backup
     possible now, and the basis for recovery.
