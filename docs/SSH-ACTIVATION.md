@@ -177,10 +177,22 @@ value, out of scope here). The root password is **not** reproduced in this repo 
 including the ISTA fault this leaves behind and how to clear it.
 
 This is the only genuinely free route that does **not** depend on either the HU Tool or the SecurityAccess key, so it
-is the fallback when B and C fail. The cost is disassembly (warranty/risk) and finding the UART pads. Reports in the
-same community threads are mixed: some units came up fine, others boot-looped or showed *"NO SIGNAL"* after the change,
-and at least one needed EEMC re-flashing — treat it as the last resort, after the Phase 0 coding backup, and do not
-run `shutdown` (reboot only via the ZGW reset or the sleep cycle). Only if A–C fail.
+is the fallback when B, C and D fail (see below) — and, per the research in this document, B and D are now both
+confirmed dead ends for this car, so E is the recommended next step. The cost is disassembly (warranty/risk) and
+finding the UART pads — **not a blocker here: the unit on this car has already been disassembled before**, so the
+pinout step in [SSH-ACCESS-SERIAL.md](SSH-ACCESS-SERIAL.md) can be followed directly. Reports in the same community
+threads are mixed: some units came up fine, others boot-looped or showed *"NO SIGNAL"* after the change, and at
+least one needed EEMC re-flashing — treat it as the last resort, after the Phase 0 coding backup, and do not run
+`shutdown` (reboot only via the ZGW reset or the sleep cycle).
+
+**Important clarification (2026-12-08): `SYS_DEBUG=0x01` does not enable SSH alone.** The source thread for this
+method is itself titled "IPL, Serial, Telnet **and** SSH" — multiple sources agree the flag brings up a broader debug
+mode that starts **both sshd and telnetd together**, not a dedicated SSH-only switch; no documented way exists to
+get one without the other. Telnet is unencrypted, so this is a wider attack surface than "just SSH" while the flag is
+set — bounded to the physical ENET/diagnostic network (no over-the-air exposure), but worth knowing before leaving it
+enabled long-term. The same source thread also documents a separate, lower-level **"IPL"** (bootloader) serial-debug
+entry (grounding the unit's RX line at boot) — a different capability reachable over the same UART, not part of the
+SSH/Telnet flag itself and not needed for this project's purpose.
 
 ### F. E-Sys / FDL — not applicable for the unlock itself
 E-Sys has no SSH-enable job; FDL only changes NCD parameters, not sshd. E-Sys is used here only for the coding

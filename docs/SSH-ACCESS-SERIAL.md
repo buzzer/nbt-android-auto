@@ -36,6 +36,11 @@ exit
 
 After that, SSH answers on the ENET cable (usually `169.254.199.99`). For the root password see "Getting SSH access" in the [README](../README.md#getting-ssh-access).
 
+**Note:** `SYS_DEBUG=0x01` is not an SSH-only switch — it enables a broader debug mode that brings up **both sshd and
+telnetd**, per this method's own source thread title ("IPL, Serial, Telnet and SSH"). There is no documented way to
+get SSH without also getting the unencrypted Telnet service. Keep that in mind if you plan to leave the flag set
+rather than switching it back to `0x00` after use.
+
 ## ISTA fault after the change
 
 ISTA now reports a fault code saying that the head unit was accessed without authorisation. This is normal and does not
