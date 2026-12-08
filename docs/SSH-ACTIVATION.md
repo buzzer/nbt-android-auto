@@ -62,6 +62,51 @@ The transport is fully understood (section above) and easy to script in Python. 
 publicly documented, which is why FeatureInstaller (which ships the key) remains the common path. A non-destructive
 reconnaissance script is still useful and safe — see `scripts/nbt_ssh_probe.py`.
 
+**Research (2026-12-08): is the key feasibly recoverable by reverse-engineering, for someone who already owns
+ISTA/E-Sys and PSdZData?**
+
+No public leak of the original NBT's SecurityAccess algorithm was found in three independent sources checked:
+
+- `Xayanix/nbt-evo-ssh-unlocker` (GitHub) has a working key, but only for **NBT Evo, BTLD family 007.xxx, Level 3**
+  (`27 11`/`27 12`, an RSA-1024 "BMWSigVerify" signature over `MD5([UserID][Controller][seed])`). The author
+  explicitly refuses to support even the closely related `001_05x` family ("can brick unit"), and two open issues
+  asking "Will it work with NBT?" are unanswered. No evidence it extends to the original HU_NBT or to Level 5.
+- This project's sibling, `JoeeDeveloper/OpenNBT` (issue #9), hit the identical wall: "No SecurityAccess seed-key
+  algorithm for the owner's ECUs" is listed as an accepted, unresolved gap from the start; their `uds_write.py`
+  ships `security_access()` only as a generic UDS 0x27 request/response scaffold that hard-refuses without a
+  caller-supplied key function.
+- KeenLab's (Tencent) year-long professional assessment of the original NBT (~10 researchers, Jan 2017 - Feb 2018)
+  reached root entirely through *other* vulnerabilities (a USB-auto-trust bug, unsigned content accepted by the
+  software-update loader, a code-signing bypass in the gateway's diagnostic protocol, a Bluetooth stack bug, a
+  GSM MITM into the in-vehicle browser) — the UDS SecurityAccess seed/key mechanism is **never mentioned** in their
+  report at all, suggesting even that team did not consider it a productive target.
+
+**What does change the picture: already owning ISTA/E-Sys and PSdZData removes the hardest part of attempting this**
+— sourcing BMW's own flash-tool data, which is itself a grey-market/trust question like HU Tool. The Evo key above
+was "pre-unwrapped from PSdZData" per the tool's own source comment, i.e. extracted from BMW's own programming
+service data, not derived from scratch. With PSdZData and ISTA-P/E-Sys already at hand, a plausible lower-risk path
+is:
+
+1. Look for a native component inside ISTA-P/PSdZData (e.g. in the PSdZ programming service / Rheingold core
+   libraries) that computes SecurityAccess for the ECU family covering `HU_NBT`, identified via this car's known
+   BTLD/SWFL (`NBT_O16255A`, `003.013.001` — see the "Issue #49 summary" below), and statically reverse-engineer it
+   (Ghidra/IDA) — pure offline analysis, no live traffic to the car needed for this step.
+2. Use E-Sys's own trace/logging during a legitimate coding session (e.g. the Phase 0 backup read) to capture real
+   UDS traffic on this car, to validate any candidate algorithm against an actual seed/key pair, if ordinary coding
+   happens to exercise SecurityAccess at all.
+
+Two open unknowns this doesn't resolve: (a) whether the level needed for an SSH/engineering-debug routine is
+computed **locally** in ISTA/PSdZ at all, or requires an **online round-trip to BMW's backend** for such a sensitive
+level (a plausible reason it would *not* be in PSdZData); (b) whether the Evo tool's Level-3 scheme has any relation
+to the original NBT's (likely higher) security level — no evidence either way.
+
+**Revised effort estimate:** with the acquisition problem removed, this moves from "KeenLab-grade, 13 months,
+~10 researchers, hardware exploitation" down to **plausibly days to a few weeks of static binary analysis**, for
+someone comfortable reverse-engineering native Windows binaries — contingent on the key actually being present
+locally and findable, which is unverified. Not attempted as part of this review; a concrete, zero-risk first step
+would be searching the existing ISTA-P/PSdZData installation for security/seed/key-related components near the NBT
+ECU definitions, and/or an E-Sys trace capture during routine coding.
+
 ### E. Serial console (UART) on the Jacinto board — invasive fallback, but free and key-independent
 Open the case and attach a USB-serial adapter (**115200 bps, 8N1, no flow control**) to the debug UART (RX/TX/GND).
 From the unit's own `syset` configuration shell you set the debug flag and reboot — no SecurityAccess key, no paid
