@@ -21,6 +21,11 @@ known_hosts
 /nbt-backup-*/
 /nbt-backup/
 
+# SSH-probe reports (private car/gateway IPs, written by scripts/nbt_ssh_probe.py)
+/baseline-*.json
+/after-*.json
+/nbt-survey/
+
 # Python
 __pycache__/
 *.pyc

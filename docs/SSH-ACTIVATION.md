@@ -152,6 +152,23 @@ Read the backup offline (`manifest.json`, the files). Nothing is written back to
 Track the upstream discussion in
 [JayJay3071/nbt-android-auto#49](https://github.com/JayJay3071/nbt-android-auto/issues/49) — same car and firmware.
 
+### Test log (this car)
+
+**2026-12-08 — Phase 1 (baseline) done, Phase 2 (Tool32) confirmed a dead end.**
+
+- Phase 1: `scripts/nbt_ssh_probe.py --json --out baseline-before.json`. Gateway discovered at `169.254.19.65`;
+  diagnostic channel OK (TesterPresent answered `7E`); port 22 **closed**, port 23 **closed**, port 31 **timeout**
+  (not an actively refused `closed` like 22/23, but SSH still counts as closed — no banner, nothing listens).
+  `ssh_open: false`. Baseline file kept at the repo root (`baseline-before.json`, gitignored — not committed, it
+  names the gateway's internal IP) for the Phase 3 comparison.
+- Phase 2: Tool32 loaded `NBT.prg` (the HU SGBD) successfully; `IDENT` and `INFO` both returned `JOB_STATUS = OKAY`,
+  confirming the ENET/HSFZ diagnostic channel works end to end from Tool32, not just from the probe script. The job
+  list has **no** job named `ssh`, `telnet` or `_JOBS`. `_DEV_UDS.prg` — where issue #49's reporter found the same
+  absence — is not even present in this laptop's `C:\EDIABAS\ECU\` folder, one step further than #49 (there the file
+  loaded but was job-less; here it doesn't exist at all). **Method B is closed for this car/EDIABAS install.**
+- Decision: proceed to **Method C** (HU Tool 2.6, USB-BIN) next, per [SSH-HU-TOOL.md](SSH-HU-TOOL.md). Phase 0
+  (E-Sys coding backup) has not been confirmed done yet — do that before generating/using the USB stick.
+
 ## SSH client shortcut
 
 The NBT runs a legacy OpenSSH (5.2) on a non-standard port after method C, so pin the algorithms once in
