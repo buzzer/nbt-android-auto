@@ -70,14 +70,31 @@ fully active instance alongside the one `native_service` already supervises, whi
 for passive 0x82 capture - always add it to a manual `--send`, bounded with `--seconds N` so the process exits
 on its own.
 
-Next test, read-only, same pattern as the 6WB's own `204` visibility toggle:
+**FktIDs payload decoded (2026-12-20)**, using `cluster_detect.hpp`'s own algorithm (first value ends the implicit
+000..x range, then [start,end] pairs): `000-003, 200-202, 203-206, 20E-20F, 210-212, 215-216, 218-21A, 21B-221,
+226-228, 229-22A, 22B-22C, 247-248, 300-301, C03-C0A` (the last range may actually be `C01-C0A`, matching instance
+00 exactly - worth re-checking the raw bytes if it matters later). Otherwise **identical** to instance 00's
+documented list. `fkt=204` (SetVisibility) is a real, supported function on this instance - the attempt below was
+not a shot in the dark.
+
+**Tried (2026-12-20):**
 ```sh
 nbt_knob --trace --filter 82 --seconds 8 --send 0101,82,02,204,6,4,1,0,FFFF,000101 --fifo /fs/ram3/nbt-trace-dummy.fifo
 ```
-(`204 [inst16=0001][on=01]`, the same "turn a guidance area on" command `CLUSTER-HUDTERMINAL.md` documents for the
-6WB, guessing sub-instance 0x0001 as a first try.) Watch the physical HUD for any reaction (even a blank area
-lighting up counts) and read the reply in the trace output. If nothing lights up, try other small sub-instance
-numbers (0x00, 0x02, 0x03) the same way, or decode the FktIDs payload above properly first.
+Nothing lit up in the HUD. But the trace caught something telling: `0101->2027 82/02 fkt=204 op=D tx=4 var=2/0
+tag=39 len=3: 00 01 01` - a ResultAck to a **different** client (`2027`, not our own `2069`), for the exact same
+function, sub-instance and payload we sent. Something else (most likely BMW's own navigation/HUD control) was
+already actively using this instance in the same window and got acknowledged, while our own identical request
+got no reply at all - the same "iDrive navigation has priority, no room for a competing write" behaviour already
+documented for instance 00's own cluster drawing. This is actually a good sign: sub-instance `0x0001` and
+`fkt=204` are very likely correct, since BMW's own system uses exactly that combination here.
+
+**Next test:** make sure no BMW route/guidance is active (or wait >20 s after its last activity on the bus, the
+same rule as for the 6WB), and try `tx=0` instead of `tx=4` (instance 00 is documented to need different tx per
+function for some commands, e.g. `C05` needs tx 0 where tx 4 gets no answer at all):
+```sh
+nbt_knob --trace --filter 82 --seconds 8 --send 0101,82,02,204,6,0,1,0,FFFF,000101 --fifo /fs/ram3/nbt-trace-dummy.fifo
+```
 
 - If a sub-instance clearly answers and lights the HUD up: capture a drive in this car (6WB cluster + HUD, BMW's
   own navigation guiding) with `nbt_knob --trace --filter 82` to find the real function sequence for the HUD
