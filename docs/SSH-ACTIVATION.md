@@ -301,6 +301,48 @@ Host nbt
 
 Then just `ssh nbt`. After method B (if it opened port 22) use `ssh -p 22 nbt`.
 
+## Using your own key instead of (or alongside) the root password
+
+**Root's `$HOME` is `/dev/shmem`** (QNX's shared-memory namespace, RAM-backed, wiped on every reboot) — a key dropped
+into `~/.ssh/authorized_keys` would not survive a restart. Persistent key-based login needs the file `sshd_config`
+actually points at.
+
+**Confirmed on this car (2026-12-20):**
+
+- `AuthorizedKeysFile` in `/etc/ssh/sshd_config` is already set to an **absolute path**, `/etc/ssh/authorized_keys` —
+  not the `~/.ssh` default (which would have been useless given the `$HOME` above). OpenSSH 5.2 (the version here)
+  only supports a single path in this directive, not a space-separated list, so this one file is the only place a
+  key can go.
+- `/etc/ssh/authorized_keys` already contains **one key from the factory image**:
+  `environment="LD_LIBRARY_PATH=/boot/lib:/lib:/usr/lib" ssh-rsa AAAA… public key for target access via ssh`. The
+  comment and the `environment=` prefix match QNX Momentics' own wording when it sets up SSH target access for
+  remote deployment/debugging — most likely a build/development key from BMW or the Tier-1 supplier, not something
+  an owner holds the private half of. **Leave it in place** (`authorized_keys` takes one key per line; appending a
+  second line does not disturb the first) rather than overwriting it.
+- `/etc/ssh/sshd_config` and `/etc/ssh/authorized_keys` both resolve (`df`) to **`/dev/sda0t179`**, the same
+  persistent QNX6-FS partition already used elsewhere in this repo (`/fs/sda0`) — not a read-only boot image/IFS as
+  first suspected. A plain `cp` into that path failed with "Read-only file system", but the partition is simply
+  **mounted read-only as policy**, not physically write-protected:
+  ```sh
+  mount -u -o rw /fs/sda0          # remount read-write
+  cp /etc/ssh/authorized_keys /fs/sda0/opt/sys/authorized_keys.orig-backup   # write access confirmed
+  mount -u -o ro /fs/sda0          # remount back to read-only afterwards
+  ```
+  This backup/remount round-trip is verified; appending an own key and testing a key-only login is the next step,
+  not yet done. The intended procedure, once done:
+  ```sh
+  mount -u -o rw /fs/sda0
+  echo "<your public key, one line>" >> /etc/ssh/authorized_keys
+  mount -u -o ro /fs/sda0
+  pidin | grep sshd
+  kill -HUP <sshd pid>              # reload config without dropping the current session
+  ```
+  Test with a **second**, parallel session before relying on it (`ssh -o PreferredAuthentications=publickey …`),
+  and do not disable password authentication in `sshd_config` — the password login is the only recovery path if the
+  key setup turns out wrong.
+- This also answers the open point in "Recovery" below about leaving the unit writable: remount `/fs/sda0` back to
+  `ro` after any change there, as shown above.
+
 ## Recovery
 
 **Never `/sbin/shutdown`** (boot lock, only a battery disconnect clears it). If a step disturbs the unit:
