@@ -43,14 +43,28 @@ relaunch the normal 6WB mode (`./nbt_cluster --6wb &`) or reboot. This mode runs
 own turn-by-turn for the duration of the test, not alongside it - confirming or ruling this out is the fastest
 way to scope the real work in steps 4-5.
 
-Record the outcome here once tried: nothing / arrow only / arrow+text, plus the `/fs/ram3/nbt-cluster.log` content.
+**Result (2026-12-20, tried on this car): nothing in the cluster, nothing in the HUD.** Before the test the 6WB
+cluster did show arrows; after `--f15-hud` neither display showed anything. The log explains why: every
+`[MOST] TX ...` line in it goes to `0101 82/00` - instance 00. `nbt_cluster.cpp` hardcodes `inst = 0` at every
+single send site, for the normal 6WB path and for `--f15-hud` alike. Nothing in the merged code has ever
+addressed any other instance.
 
-## Step 4: if step 3 doesn't fully cover it - work out the architecture for 6WB + HUD
-- Check whether the 6WB cluster and the physical HUD run as separate instances on the same MOST device/FBlock
-  (0x0101 / 0x82 "HUDTerminal") - the most likely case, following the existing 6WA pattern (buffers 0x07/0x08 for
-  the arrow, 0x0C/0x10/0x0D for text) - or on a separate MOST node.
-- Capture a drive in this car (6WB cluster + HUD, BMW's own navigation guiding) with the existing
-  `nbt_knob --trace --filter 82` method, to find the real instance IDs and function sequence for the HUD part -
+This matches a note already in `docs/CLUSTER-HUDTERMINAL.md` from 2026-11-08, never followed up: "Gerät 0x0101,
+FBlock 0x82, Instanz 00 (**es gibt auch 82/02, vermutlich HUD**)" - there is also a 0x82 instance 02, probably the
+HUD. `--f15-hud` was very likely the right layout sent to the wrong instance, not a dead end for this car.
+
+## Step 4: probe FBlock 0x82 instance 02 directly, then work out the architecture for 6WB + HUD
+- Immediate next test, the same FktIDs probe `nbt_cluster.cpp`'s `detectCluster()` already does for instance 00,
+  but aimed at instance 02:
+  ```sh
+  nbt_knob --send 0101,82,02,000,1,0,1,0,FFFF,
+  ```
+  An answer (an FktIDs list, like instance 00 gives) confirms instance 02 is a real, addressable device - the
+  next step then is trying a `204`/`21D` there, as `CLUSTER-HUDTERMINAL.md` describes for the 6WB itself. No
+  answer means either the instance number is still wrong, or the HUD sits behind a different `dst` than `0101`
+  entirely.
+- If instance 02 does answer: capture a drive in this car (6WB cluster + HUD, BMW's own navigation guiding) with
+  the existing `nbt_knob --trace --filter 82` method, to find the real function sequence for the HUD part -
   following the same approach `CLUSTER-HUDTERMINAL.md` already used for the 6WB itself.
 
 ## Step 5: implementation
