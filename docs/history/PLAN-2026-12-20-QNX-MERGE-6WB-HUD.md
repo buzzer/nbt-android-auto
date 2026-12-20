@@ -11,13 +11,11 @@ as a platform and inspecting the live process/library/PCI state.
 - `docs/CLUSTER-GUIDANCE.md` (upstream) lists the row **"Head-up display with a 6WB" as "Nothing yet"** - exactly
   this car's combination (6WB cluster + a physical HUD) is the open case.
 
-## Step 1: persist this session's QNX findings - done (f9ed71c precursor, see below)
-- New file `docs/history/QNX-PLATFORM-NOTES-2026-12-20.md`: the dual-GPU finding (Intel Tunnel Creek plus a
-  discrete nVidia chip on PCI bus 8), `WalServer` as the actual compositor (not Photon), the `NbtAndroidAuto`
-  plugin already loaded live in the HMI process, the QNX 6.5 EOL status, and the `pidin`/`pci -v` commands used,
-  as a reference for later sessions.
-- A short pointer to it from `docs/DEVELOPMENT.md` or `FORK-CHANGES.md`, wherever it fits best there.
-- Commit separate from the steps below.
+## Step 1: persist this session's QNX findings - done
+- `docs/history/QNX-PLATFORM-NOTES-2026-12-20.md`: the dual-GPU finding (Intel Tunnel Creek plus a discrete
+  nVidia chip on PCI bus 8), `WalServer` as the actual compositor (not Photon), the `NbtAndroidAuto` plugin
+  already loaded live in the HMI process, the QNX 6.5 EOL status, and the `pidin`/`pci -v` commands used, as a
+  reference for later sessions.
 - Also persisted separately, from the same session: the SSH-key/factory-key/read-only-remount finding in
   `docs/SSH-ACTIVATION.md` (597d134).
 
@@ -239,3 +237,19 @@ planned next step.
 - Update `docs/CLUSTER-GUIDANCE.md` (the "Nothing yet" row).
 - Prepare it as a pull request against `valinet/nbt-aacp`, following the pattern of the existing PRs (#10, #53),
   if this is to be offered upstream.
+
+## Community contributions posted today (2026-12-20)
+
+- **Discussion**: [valinet/nbt-aacp#177](https://github.com/valinet/nbt-aacp/discussions/177) - the full
+  write-up of this investigation (device address, instance numbers, BMW's captured sequence, what doesn't work
+  yet), so anyone else with a 6WB + physical HUD car can pick it up or compare notes.
+- **Compatibility report**: [JayJay3071/nbt-android-auto#234](https://github.com/JayJay3071/nbt-android-auto/issues/234) -
+  this car (F11 530d xDrive 2014, NBT_O16255A), confirming cluster turn-by-turn works and noting the physical
+  HUD gap, with a link back to the discussion above.
+- **Docs PR**: [JayJay3071/nbt-android-auto#235](https://github.com/JayJay3071/nbt-android-auto/pull/235) -
+  adds F11 to the 6WB cluster's "Driven in" column in `CLUSTER-GUIDANCE.md`, and points the "Head-up display
+  with a 6WB: Nothing yet" row at the discussion above.
+
+These three are upstream contributions (the actual, not-yet-working code stays only in this fork's plan/notes
+for now, per the "what doesn't work yet" section). This session's own copy of `CLUSTER-GUIDANCE.md` is not
+edited directly - the PR branch carries that change, kept separate from `main` until it's merged upstream.
