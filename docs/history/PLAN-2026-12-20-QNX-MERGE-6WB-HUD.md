@@ -135,9 +135,37 @@ candidate next steps, not mutually exclusive:
    something about repeatedly probing unmapped instances left the HUD controller's own internal state odd -
    unconfirmed mechanism, but cheap to try, ideally followed by step 1 again from a clean state.
 
-- If a sweep finds a real, sized instance and it lights the HUD up: capture a drive in this car (6WB cluster +
-  HUD, BMW's own navigation guiding) with `nbt_knob --trace --filter 82` to find the real function sequence for
-  the HUD part - following the same approach `CLUSTER-HUDTERMINAL.md` already used for the 6WB itself.
+**Breakthrough (2026-12-20): the sweep found real, distinct sizes.** All five `C04` queries answered (format
+`[inst16][w16][h16]`, 6 bytes):
+
+| Instance | Size (w x h) | Guess |
+|---|---|---|
+| 0x0000 | 0 x 0 | not a real area |
+| 0x0001 | 285 x 185 | likely the overall gate area |
+| 0x0004 | 33 x 22 | small - a text/sign field |
+| 0x0007 | **116 x 116** | square - a strong arrow-area candidate |
+| 0x000C | 102 x 25 | wide/flat - matches "street" in the known 6WA-HUD layouts (0x0C is "street" there too) |
+
+This also explains the earlier `0x0004` miss: our test square's coordinates (10,10)-(40,40) are larger than that
+instance's real 33x22 size, so it was clipped away entirely.
+
+**Also confirmed the same session: BMW's own navigation does show an arrow in this car's HUD** (started right
+after the sweep, for comparison) - the hardware/display path works; this is purely an addressing problem on our
+side.
+
+**Next test**, targeting the confirmed square instance instead of a guess:
+```sh
+nbt_knob --trace --filter 82 --seconds 8 \
+  --send 0101,82,02,204,6,4,1,0,FFFF,000101 \
+  --send 0101,82,02,21D,6,4,1,0,FFFF,000700010204000A000A000A0028002800280028000A \
+  --send 0101,82,02,204,6,4,1,0,FFFF,000701 \
+  --fifo /fs/ram3/nbt-trace-dummy.fifo
+```
+
+- If this (or a further-adjusted coordinate set within 0x0007) lights the HUD up: capture a drive in this car
+  (6WB cluster + HUD, BMW's own navigation guiding, which is now confirmed to work) with
+  `nbt_knob --trace --filter 82` to find the real function sequence for the HUD part - following the same
+  approach `CLUSTER-HUDTERMINAL.md` already used for the 6WB itself.
 
 ## Step 5: implementation
 - A new profile in `cluster_arrows.hpp` / `nbt_cluster.cpp` for "6WB with a HUD" that drives the instances found
