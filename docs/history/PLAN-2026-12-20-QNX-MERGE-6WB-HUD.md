@@ -89,12 +89,32 @@ got no reply at all - the same "iDrive navigation has priority, no room for a co
 documented for instance 00's own cluster drawing. This is actually a good sign: sub-instance `0x0001` and
 `fkt=204` are very likely correct, since BMW's own system uses exactly that combination here.
 
-**Next test:** make sure no BMW route/guidance is active (or wait >20 s after its last activity on the bus, the
-same rule as for the 6WB), and try `tx=0` instead of `tx=4` (instance 00 is documented to need different tx per
-function for some commands, e.g. `C05` needs tx 0 where tx 4 gets no answer at all):
+**Clarified (2026-12-20): BMW's own navigation was off; a CarPlay route was started near the end of the first
+test.** Two follow-up 60 s passive traces (`nbt_knob --trace --filter 82 --seconds 60 --fifo ...`, no `--send`),
+run while CarPlay guidance was active, show **no further FBlock 0x82 traffic at all** - neither instance 00 nor
+02. So the single `2027` write seen earlier was a one-off event (plausibly a source-change housekeeping message),
+not a continuous native BMW relay of phone turn-by-turn onto the HUD. Also checked: no other file in this repo
+touches FBlock 0x82 (`grep -rl "0x82" src/`) - only `nbt_cluster.cpp`, always instance 00. So client `2027` is
+definitely external to this project.
+
+**Working hypothesis: sub-instance ownership.** Both the successful write (client `2027`) and our failed one
+(client `2069`) addressed the exact same sub-instance `0x0001` with the exact same payload - only the first got
+a ResultAck. The most likely HUDTerminal behaviour: a sub-instance is created by whichever client first calls
+something like `CreateInstance` (a function name known from the old research, never mapped to a number) and
+then belongs to that client; a different client trying to toggle someone else's instance is probably just
+ignored. `0x0001` most likely already belongs to a native BMW process, not to us - reusing it was the wrong
+move, the same way `nbt_cluster.cpp` picks its own unused instance numbers (0x17, 0x1A, ...) for the 6WB rather
+than reusing BMW's.
+
+**Next test:** try an instance number almost certainly not already claimed by anything native, e.g. `0x0050`:
 ```sh
-nbt_knob --trace --filter 82 --seconds 8 --send 0101,82,02,204,6,0,1,0,FFFF,000101 --fifo /fs/ram3/nbt-trace-dummy.fifo
+nbt_knob --trace --filter 82 --seconds 8 --send 0101,82,02,204,6,4,1,0,FFFF,005001 --fifo /fs/ram3/nbt-trace-dummy.fifo
 ```
+If that too gets no reply, the function sequence itself may need a `CreateInstance`-equivalent call first
+(the unmapped function names from the old research: `CreateInstance, ReleaseInstance, GetInstanceId,
+TerminalInterface`) before any draw/visibility command on a fresh instance does anything - worth trying `C00`
+(`TerminalInterface`, listed with versions in the parameter-record table) as a harmless first probe to that
+instance, before attempting to claim a drawing instance.
 
 - If a sub-instance clearly answers and lights the HUD up: capture a drive in this car (6WB cluster + HUD, BMW's
   own navigation guiding) with `nbt_knob --trace --filter 82` to find the real function sequence for the HUD
