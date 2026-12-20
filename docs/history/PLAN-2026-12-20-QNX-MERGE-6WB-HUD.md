@@ -209,6 +209,19 @@ Two candidate next steps, better suited to a fresh session than more ad-hoc `--s
 2. **Try `C00` (`TerminalInterface`) first**, a still-untested, presumably harmless function, as a possible
    session/identify step before any draw attempt.
 
+**`C00` tried (2026-12-20):** `fkt=C00 op=1 tx=0` (a plain Get, no data) got a genuine **Error** (`op=F`, error
+code `03 00 00`, meaning not documented) - rejected, not a session handshake this way. Worth retrying with a
+different `opType`/parameters later, but not solved today.
+
+**Notable side finding:** this error reply went **directly back to our own device** (not to `2027`), unlike every
+`204`/`21D`/`20E` ResultAck (`op=D`), which always went to `2027`. That supports the idea that `2027` is a fixed
+success-notification address for this function group on FBlock 0x82 (real errors go to the actual caller, "accepted"
+results get mirrored to `2027` regardless of sender) - consistent with our draws being syntactically accepted
+but not actually rendered for want of a real session, rather than being outright rejected.
+
+**Paused here for today.** Next session: the boot-time `$P/trace-most` capture (candidate 1 above) is the
+planned next step.
+
 - Once a sub-instance can be made to actually render from an external client: capture a drive in this car (6WB
   cluster + HUD, BMW's own navigation guiding, confirmed working) with `nbt_knob --trace --filter 82` for the
   full function sequence including text/lanes/sign - following the same approach `CLUSTER-HUDTERMINAL.md` already
