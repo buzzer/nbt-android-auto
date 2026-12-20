@@ -106,19 +106,38 @@ ignored. `0x0001` most likely already belongs to a native BMW process, not to us
 move, the same way `nbt_cluster.cpp` picks its own unused instance numbers (0x17, 0x1A, ...) for the 6WB rather
 than reusing BMW's.
 
-**Next test:** try an instance number almost certainly not already claimed by anything native, e.g. `0x0050`:
-```sh
-nbt_knob --trace --filter 82 --seconds 8 --send 0101,82,02,204,6,4,1,0,FFFF,005001 --fifo /fs/ram3/nbt-trace-dummy.fifo
-```
-If that too gets no reply, the function sequence itself may need a `CreateInstance`-equivalent call first
-(the unmapped function names from the old research: `CreateInstance, ReleaseInstance, GetInstanceId,
-TerminalInterface`) before any draw/visibility command on a fresh instance does anything - worth trying `C00`
-(`TerminalInterface`, listed with versions in the parameter-record table) as a harmless first probe to that
-instance, before attempting to claim a drawing instance.
+**Tried (2026-12-20), three different instance numbers, five commands total:** `204` on `0x0001`; `21D`+`204` on
+`0x0050`; `204`+`21D`+`204` on `0x0004` (the known F15/F11 HUD draw-buffer number from `kF15Hud`, this time aimed
+at the right FBlock instance). Confirmed the physical HUD is on and actively drawing its normal content (speed
+etc.) throughout - not a power/retract issue. **Every single one of the five commands got the same mirrored
+reply** - always `0101->2027`, always `tag=39`, always `var=2/0`, exactly matching our own payload each time,
+regardless of which function or instance we used. That consistency (same tag across completely different
+`nbt_knob` processes/device IDs) now looks less like a genuine per-request ResultAck and more like a fixed,
+possibly stale internal forwarding/audit path - the device accepts our commands structurally, but we still have
+no direct confirmation at our own address, and nothing appeared in the HUD in any of the three tries.
 
-- If a sub-instance clearly answers and lights the HUD up: capture a drive in this car (6WB cluster + HUD, BMW's
-  own navigation guiding) with `nbt_knob --trace --filter 82` to find the real function sequence for the HUD
-  part - following the same approach `CLUSTER-HUDTERMINAL.md` already used for the 6WB itself.
+Three guessed instance numbers with no visible result - further blind guessing has diminishing returns. Two
+candidate next steps, not mutually exclusive:
+
+1. **Systematic sweep with `C04` (ImageGetSize)** instead of drawing - ask for the size of several small
+   candidate instances; a real, screen-mapped area should answer with dimensions (as the 6WB's own areas do),
+   an unmapped one presumably errors or stays silent:
+   ```sh
+   nbt_knob --trace --filter 82 --seconds 10 \
+     --send 0101,82,02,C04,6,4,1,0,FFFF,000001 \
+     --send 0101,82,02,C04,6,4,1,0,FFFF,000101 \
+     --send 0101,82,02,C04,6,4,1,0,FFFF,000401 \
+     --send 0101,82,02,C04,6,4,1,0,FFFF,000701 \
+     --send 0101,82,02,C04,6,4,1,0,FFFF,000C01 \
+     --fifo /fs/ram3/nbt-trace-dummy.fifo
+   ```
+2. **Reboot the head unit** (ZGW reset only, never `/sbin/shutdown`) for a clean MOST ring resync, in case
+   something about repeatedly probing unmapped instances left the HUD controller's own internal state odd -
+   unconfirmed mechanism, but cheap to try, ideally followed by step 1 again from a clean state.
+
+- If a sweep finds a real, sized instance and it lights the HUD up: capture a drive in this car (6WB cluster +
+  HUD, BMW's own navigation guiding) with `nbt_knob --trace --filter 82` to find the real function sequence for
+  the HUD part - following the same approach `CLUSTER-HUDTERMINAL.md` already used for the 6WB itself.
 
 ## Step 5: implementation
 - A new profile in `cluster_arrows.hpp` / `nbt_cluster.cpp` for "6WB with a HUD" that drives the instances found
