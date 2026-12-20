@@ -32,6 +32,21 @@
 #include <deque>
 #include <vector>
 
+// The session's stage for the CarPlay / Android Auto page (2026-12-07): one line in /fs/ram3/nbt-aa-step, replaced at
+// each stage ("ready" once the first picture has arrived; the plugin then shows "Device connected"). The NBT-AAD core
+// calls it at the version exchange, the TLS handshake, the service discovery and the channel opening
+// (patches/nbt-aad-session-steps.patch); this file at the video configuration and the first frame.
+extern "C" void nbt_session_step(const char* what)
+{
+    FILE* f = fopen("/fs/ram3/nbt-aa-step.tmp", "w");
+    printf("AA_STEP %s\n", what);
+    if (!f)
+        return;
+    fprintf(f, "%s\n", what);
+    fclose(f);
+    rename("/fs/ram3/nbt-aa-step.tmp", "/fs/ram3/nbt-aa-step");
+}
+
 namespace {
 
 // ===== Android Auto navigation status (channel 10) -> nav.state for nbt_cluster (2026-11-08) ==========================
@@ -41,6 +56,9 @@ namespace {
 //   0x8006 NavigationState           {1 steps[] {1 maneuver {1 type, 2 exit_number, 3 exit_angle}, 2 road {1 name},
 //                                                3 lanes[] {1 directions[] {1 shape, 2 highlighted}}}}
 //   0x8007 NavigationCurrentPosition {1 step_distance {1 distance {1 meters, 2 display_value, 3 display_units}}}
+// Also read (field numbers from the common protocol descriptions; arrival time and distance were seen from TMAP,
+// KakaoNavi and Naver Map in a car, 2026-11-15 to 2026-11-18): 0x8007 field 2 destination_distances[] {1 distance (as
+// above), 2 estimated_time_at_arrival (text), 3 time_to_arrival_seconds}. Implausible values are dropped.
 // older phones:
 //   0x8004 NextTurnEvent             {1 road, 2 turn_side, 3 event, 6 exit_angle}
 //   0x8005 NextTurnDistanceEvent     {1 distance_m, 3 display_distance_e3, 4 unit}
@@ -63,8 +81,12 @@ struct NavInfo {
     long long exit_angle;
     bool has_angle;
     std::string road, dist_text, road2, lanes; // lanes: "4h,1o,1o" (see nav_status)
+    std::string eta, dest_text;                // arrival time as the phone words it; distance to the destination
+    long long dest_m, eta_s;                   // metres / seconds to the destination (-1 = unknown)
+    int dest_unit;
     unsigned seq;       // incremented on every write
-    NavInfo() : status(0), type(0), unit(0), type2(-1), dist_m(-1), exit_angle(0), has_angle(false), seq(0) {}
+    NavInfo() : status(0), type(0), unit(0), type2(-1), dist_m(-1), exit_angle(0), has_angle(false), dest_m(-1), eta_s(-1),
+                dest_unit(0), seq(0) {}
 };
 NavInfo g_nav;
 
@@ -198,15 +220,16 @@ std::string pb_str(const uint8_t* p, size_t len, unsigned num)
 
 void nav_write()
 {
-    char buf[512];
+    char buf[640];
     ++g_nav.seq;
     int n = snprintf(buf, sizeof(buf),
                      "seq=%u\nstatus=%d\ntype=%d\nangle=%lld\nhas_angle=%d\ndist_m=%lld\ndist_text=%s\nunit=%d\nroad=%s\n"
-                     "type2=%d\nroad2=%s\nlanes=%s\n",
+                     "type2=%d\nroad2=%s\nlanes=%s\ndest_m=%lld\ndest_text=%s\ndest_unit=%d\neta=%s\neta_s=%lld\n",
                      g_nav.seq, g_nav.status, g_nav.type, g_nav.exit_angle, g_nav.has_angle ? 1 : 0, g_nav.dist_m,
                      g_nav.dist_text.c_str(), g_nav.unit, g_nav.road.substr(0, 120).c_str(), g_nav.type2,
-                     g_nav.road2.substr(0, 120).c_str(), g_nav.lanes.c_str());
-    if (n <= 0)
+                     g_nav.road2.substr(0, 120).c_str(), g_nav.lanes.c_str(), g_nav.dest_m,
+                     g_nav.dest_text.substr(0, 24).c_str(), g_nav.dest_unit, g_nav.eta.substr(0, 40).c_str(), g_nav.eta_s);
+    if (n <= 0 || n >= (int)sizeof(buf))
         return;
     int fd = open("/fs/ram3/nbt-aa-native/nav.state.tmp", O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd < 0)
@@ -218,6 +241,17 @@ void nav_write()
 }
 
 // AASession navigation callback: one message of the navigation status channel
+// one line of text for nav.state: no control characters, not longer than max bytes ("" otherwise)
+std::string nav_text(const std::string& s, size_t max)
+{
+    if (s.size() > max)
+        return "";
+    for (size_t i = 0; i < s.size(); ++i)
+        if ((unsigned char)s[i] < 0x20 || s[i] == 0x7f)
+            return "";
+    return s;
+}
+
 void nav_status(uint16_t id, const uint8_t* b, size_t len, void*)
 {
     long long x;
@@ -296,6 +330,23 @@ void nav_status(uint16_t id, const uint8_t* b, size_t len, void*)
             g_nav.dist_text = pb_str(d, n, 2);
             if (pb_int(d, n, 3, &x))
                 g_nav.unit = (int)x;
+        }
+        // destination_distances[0]: distance, arrival time text, seconds to arrival
+        g_nav.dest_m = g_nav.eta_s = -1;
+        g_nav.dest_text.clear();
+        g_nav.eta.clear();
+        g_nav.dest_unit = 0;
+        if (pb_sub(b, len, 2, &sd, &sdn)) {
+            if (pb_sub(sd, sdn, 1, &d, &n)) {
+                if (pb_int(d, n, 1, &x) && x >= 0 && x < 20000000)
+                    g_nav.dest_m = x;
+                g_nav.dest_text = nav_text(pb_str(d, n, 2), 12);
+                if (pb_int(d, n, 3, &x) && x >= 0 && x <= 7)
+                    g_nav.dest_unit = (int)x;
+            }
+            g_nav.eta = nav_text(pb_str(sd, sdn, 2), 40);
+            if (pb_int(sd, sdn, 3, &x) && x >= 0 && x < 7 * 86400)
+                g_nav.eta_s = x;
         }
     } else if (id == kNextTurnEvent) {
         // old event numbers -> maneuver type for a left / right turn: {event, type if left, type if right}
@@ -513,6 +564,14 @@ bool write_all(int fd, const unsigned char* p, size_t n)
 // one H.264 access unit (or codec config) from the session
 void save(Capture* c, const uint8_t* p, size_t n, uint64_t pts, bool config)
 {
+    static bool configured, pictured;   // the page's stage: once each (one session per run)
+    if (config && !configured) {
+        configured = true;
+        nbt_session_step("Android Auto: waiting for the picture");
+    } else if (!config && !pictured) {
+        pictured = true;
+        nbt_session_step("ready");
+    }
     pthread_mutex_lock(&c->mutex);
     if (c->live && !config && (c->error || c->frames >= c->frame_limit))
         video_consumed(c, 1);   // not taken: must not hold the phone's video window
@@ -549,7 +608,8 @@ void video(uint32_t, const uint8_t* p, size_t n, uint64_t pts, void* v)
 }
 
 // Android Auto sound into the car (2026-11-18, aa_media_out.hpp): the service sets NBT_AA_MEDIA_OUT to the io-amp input
-// of the Android Auto audio source (input_stereo_1 = connection f6) and offers the media channel to the phone.
+// of the Android Auto audio source (input_multich_0 = connection f3 since 2026-12-06; input_stereo_1 = f6 before) and
+// offers the media channel to the phone.
 void media_audio(uint8_t channel, const uint8_t* pcm, size_t len, uint64_t, void*)
 {
     nbt::mediaout::onAudio(channel, pcm, len);
@@ -688,17 +748,33 @@ void stop_live(int)
 //
 // nbt_knob writes "R <key> <delta>" (rotary) / "K <key> <0|1>" (key up/down) lines into this FIFO.
 // Opened O_RDWR so the FIFO never reports EOF when nbt_knob is not running. Only the keys declared on input channel 7
-// are accepted: HOME 3, BACK 4, CALL 5, DPAD 19..23, SEARCH 84, ROTARY 65536, MEDIA 65537, NAVIGATION 65538, and the
-// media keys PLAY_PAUSE 85, NEXT 87, PREVIOUS 88 (steering wheel, 2026-11-12; all in the DHU template's keycodes_supported).
+// are accepted: HOME 3, BACK 4, CALL 5, DPAD 19..23, SEARCH 84, ROTARY 65536, MEDIA 65537, NAVIGATION 65538, TEL 65540
+// (its dialer: "Open telephone in ... when pressing TEL", user 2026-12-06), and the media keys PLAY_PAUSE 85, NEXT 87,
+// PREVIOUS 88 (steering wheel, 2026-11-12; all in the DHU template's keycodes_supported, which lists 65536..65543).
 const char* const kInputFifo = "/fs/ram3/nbt-aa-native/input.fifo";
 
-// Car day/night for Android Auto's night mode (dark maps at night). This NBT has no day/night car data property, so the
-// headlights stand in: the HMI plugin writes CDS controls.headlights to this file as '{"headlights":N}'; 0 = day,
-// anything else = night. Returns 1 night, 0 day, -1 unknown (no file, or an error answer: keep what the phone has).
+// Car day/night for Android Auto's night mode (dark maps at night). "Color scheme" in Advanced (user 2026-12-06:
+// color-scheme in the package, "day" / "night") forces it; Automatic (no file) follows the headlights, as before: this
+// NBT has no day/night car data property, so the HMI plugin writes CDS controls.headlights to kHeadlightsFile as
+// '{"headlights":N}'; 0 = day, anything else = night. Returns 1 night, 0 day, -1 unknown (Automatic without the
+// headlights' value, or an error answer: keep what the phone has). Checked once a second, so a change applies at once.
 const char* const kHeadlightsFile = "/fs/ram3/nbt-aa-headlights";
+const char* const kColorSchemeFile = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/color-scheme";
 int car_night()
 {
     char b[96];
+    {
+        const int cfd = open(kColorSchemeFile, O_RDONLY);
+        if (cfd >= 0) {
+            const ssize_t cn = read(cfd, b, sizeof(b) - 1);
+            close(cfd);
+            if (cn > 0) {
+                b[cn] = 0;
+                if (!strncmp(b, "night", 5)) return 1;
+                if (!strncmp(b, "day", 3)) return 0;
+            }
+        }
+    }
     const int fd = open(kHeadlightsFile, O_RDONLY);
     if (fd < 0)
         return -1;
@@ -719,7 +795,7 @@ int car_night()
 bool allowed_key(unsigned k)
 {
     return k == 3 || k == 4 || k == 5 || (k >= 19 && k <= 23) || k == 84 || k == 85 || k == 87 || k == 88 ||
-           k == 65536 || k == 65537 || k == 65538;
+           k == 65536 || k == 65537 || k == 65538 || k == 65540;
 }
 
 struct InputLines {

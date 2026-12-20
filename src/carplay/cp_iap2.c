@@ -236,9 +236,10 @@ static int send_identification(struct link* l)
                                           0x4154, 0x4156, 0xae03, 0x4301, 0x6800, 0x6802, 0x6803};
     static const unsigned short sent_wireless[] = {0x5000, 0x5002, 0x5200, 0x5203, 0xae00, 0xae02, 0x4157, 0x4159,
                                                    0x4154, 0x4156, 0x4301, 0x6800, 0x6802, 0x6803, 0x5703};
-    /* 5204 = lanes; accepted with the display's lane limits by iOS 27 on the F07, 2026-11-25 (JayJay3071) */
-    static const unsigned short taken[] = {0xea00, 0xea01, 0x5001, 0x5201, 0x5202, 0xae01, 0x4158, 0x4155,
-                                           0x4300, 0x6801, 0x4e0d, 0x4e0e, 0x5702, 0x5204};
+    /* 5204 = lanes; accepted with the display's lane limits by iOS 27 on the F07, 2026-11-25 (JayJay3071).
+     * Keep the 3 wireless-only messages (4e0d, 4e0e, 5702) at the end for the "!wl" slice below. */
+    static const unsigned short taken[] = {0xea00, 0xea01, 0x5001, 0x5201, 0x5202, 0x5204, 0xae01, 0x4158, 0x4155,
+                                           0x4300, 0x6801, 0x4e0d, 0x4e0e, 0x5702};
     const struct iap2_carplay* cp = l->cp;
     const int wl = cp->wireless;
     unsigned char b[2048], g[256];
@@ -354,7 +355,14 @@ static void start_control(struct link* l)
     unsigned char b[512], g[64];
     unsigned at, gn;
     if (!l->cp->wireless) {
-        at = prm_u16(b, 0, 0, 1000);   /* 1000 mA for the iPhone */
+        /* The current the iPhone is told it may draw: 1000 mA, or 500 mA with "Charge iPhone with 500 mA" (Advanced,
+         * package file carplay.500ma, JayJay3071 2026-12-14), read at each connection. Some iPhones leave USB 25 to
+         * 142 ms after this message and come back at full speed (JayJay #157 / #162; ghreyy59's test branch
+         * valinet/test/usb-500ma); whether the charging current is the cause is not proven: the option is there so
+         * that it can be tried without another build. */
+        const unsigned ma = access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/carplay.500ma", F_OK) == 0 ? 500 : 1000;
+        say("%s: power: the iPhone may draw %u mA", l->name, ma);
+        at = prm_u16(b, 0, 0, ma);
         at = prm_u8(b, at, 1, 1);      /* charging */
         csm_send(l, 0xae03, b, at);
     }
@@ -438,6 +446,7 @@ static void carplay_start(struct link* l)
     csm_send(l, 0x4301, b, at);
     l->carplay_sent++;
     cp_reached(STOP_IAP2);
+    cp_step(STEP_WIFI, cp->wireless ? "Wireless: iPhone joining the Wi-Fi" : "CarPlay: waiting for the iPhone to connect");
 }
 
 /* NowPlayingUpdate: the media item (0: title 1, ...) and the playback (1: status 0, elapsed ms 1, queue index 2).
@@ -734,7 +743,7 @@ static void commands(struct link* l)
         at = prm_u8(b, 0, 0, 0);
         at = prm_str(b, at, 1, line + 5);
         at = prm_u8(b, at, 2, 1);
-        say("%s: InitiateCall %s (nbt_knob, the cluster's list)", l->name, line + 5);
+        say("%s: InitiateCall (nbt_knob, the cluster's list)", l->name);   /* not the number: testers post the log */
         csm_send(l, 0x415a, b, at);
     } else if (!strcmp(line, "redial")) {
         at = prm_u8(b, 0, 0, 2);
@@ -763,6 +772,8 @@ static int np_text(const unsigned char* g, unsigned len, unsigned id, char* out,
         return 0;
     if (l >= size)
         l = size - 1;
+    if (l >= sizeof(t))
+        l = sizeof(t) - 1;
     for (i = 0; i < l && v[i]; ++i)
         t[i] = v[i] == '\n' || v[i] == '\r' ? ' ' : (char)v[i];
     t[i] = 0;
@@ -773,17 +784,12 @@ static int np_text(const unsigned char* g, unsigned len, unsigned id, char* out,
 }
 
 /* The iPhone's route guidance for the instrument cluster: the same nav.state as oneplus_native writes for Android Auto
- * (read by nbt_cluster). 5202 = one manoeuvre of the route (1 index, 3 type, 4 road after it, 10 exit angle, counted
- * counter-clockwise: -90 = right); 5201 = the state (1: 1 = guiding), the distance to the next manoeuvre (10 metres, 11
- * text, 12 unit: 0 km, 1 mi, 2 m, 3 yd, 4 ft) and the coming manoeuvres' indices (13). Seen on the car 2026-11-24.
- * In 5202, 10 (several) are the angles of the junction's other roads and 11 is the exit's, clockwise from straight on:
- * 90 = right, -90 = left (car log 2026-11-24: a right turn has 11 = 90, a left turn -90).
- * 5204 = one lane picture (1 index, 2 per lane: 1 status, 0 = not to take, 2 angles, 3 the angle to drive); 5201 says
- * which one to show (16 index, 17 how many, 18 showing; car log 2026-11-24).
- * ponytail: the type numbers beyond 1, 2 and 11 and all of 5204 are from memory of the iAP2 specification; an unknown
- * type draws the straight arrow. Roundabouts are drawn from the exit angle, the other roads as stubs (exits=).
- * nav.state's angle is Android Auto's: the way round the roundabout from the entry (90 right, 180 straight on, 270
- * left), so 180 - the iPhone's. */
+ * (read by nbt_cluster). 5202 = one manoeuvre of the route (1 index, 3 type, 4 road after it, 10 other roads' angles,
+ * 11 exit angle clockwise from straight on: 90 = right, -90 = left); 5201 = the state (1: 1 = guiding, 6 = proceed to
+ * route), the distance to the next manoeuvre (10 metres, 11 text, 12 unit: 0 km, 1 mi, 2 m, 3 yd, 4 ft) and the coming
+ * manoeuvres' indices (13). 5204 = one lane picture (1 index, 2 per lane: 1 status, 0 = not to take, 2 angles, 3 the
+ * angle to drive); 5201 names which one to show (16 index, 18 showing). nav.state's roundabout angle is Android Auto's
+ * (90 right, 180 straight on, 270 left), so 180 - the iPhone's. */
 #define NAV_STATE "/fs/ram3/nbt-aa-native/nav.state"
 static struct {
     int type, angle;
@@ -792,6 +798,8 @@ static struct {
 } g_man[64];
 static struct {
     unsigned seq, state, unit, cur, next, has_next, lane, lanes_on;
+    unsigned has_eta, has_dest;   /* 5201's 6 (seconds to the destination) and 7 (metres to it) came; untested numbering */
+    long long eta_s, dest_m;
     long long dist, written;
     char dist_text[16];
 } g_rg;
@@ -824,17 +832,18 @@ static int nav_type(unsigned t)
 
 static void nav_write(void)
 {
-    char buf[512];
+    char buf[600];
     const int on = GUIDING && g_rg.cur < 64, two = on && g_rg.has_next && g_rg.next < 64;
     const int type = on ? nav_type((unsigned)g_man[g_rg.cur].type) : 0;
     const int m = snprintf(buf, sizeof(buf),
                            "seq=%u\nstatus=%d\ntype=%d\nangle=%d\nhas_angle=%d\ndist_m=%lld\ndist_text=%s\nunit=%u\nroad=%s\n"
-                           "type2=%d\nroad2=%s\nlanes=%s\nexits=%s\n",
+                           "type2=%d\nroad2=%s\nlanes=%s\nexits=%s\ndest_m=%lld\neta_s=%lld\n",
                            ++g_rg.seq, on, type, on ? 180 - g_man[g_rg.cur].angle : 0, type == 34, g_rg.dist, g_rg.dist_text,
                            g_rg.unit, on ? g_man[g_rg.cur].road : "", two ? nav_type((unsigned)g_man[g_rg.next].type) : -1,
                            two ? g_man[g_rg.next].road : "",
                            on && g_rg.lanes_on && g_rg.lane < 16 ? g_lanes[g_rg.lane] : "",
-                           type == 34 ? g_man[g_rg.cur].exits : "");
+                           type == 34 ? g_man[g_rg.cur].exits : "",
+                           on && g_rg.has_dest ? g_rg.dest_m : -1LL, on && g_rg.has_eta ? g_rg.eta_s : -1LL);
     const int fd = open(NAV_STATE ".tmp", O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd < 0)
         return;
@@ -925,6 +934,17 @@ static void route_guidance(const unsigned char* p, unsigned n)
     }
     if ((v = prm_find(p, n, 10, &l)) != 0 && l >= 4)
         g_rg.dist = get32(v);
+    /* for the cluster's on-board computer (nbt_cluster): 6 = seconds to the destination (u64), 7 = metres to it */
+    if ((v = prm_find(p, n, 6, &l)) != 0 && l >= 8) {
+        if (!g_rg.has_eta)
+            say("iap2: route guidance gives the time to the destination");
+        g_rg.eta_s = ((long long)get32(v) << 32) | get32(v + 4);
+        g_rg.has_eta = g_rg.eta_s >= 0 && g_rg.eta_s < 7 * 86400;
+    }
+    if ((v = prm_find(p, n, 7, &l)) != 0 && l >= 4) {
+        g_rg.dest_m = get32(v);
+        g_rg.has_dest = 1;
+    }
     if ((v = prm_find(p, n, 12, &l)) != 0 && l >= 1)
         g_rg.unit = v[0] < 5 ? units[v[0]] : 0;
     np_text(p, n, 11, g_rg.dist_text, sizeof(g_rg.dist_text));
@@ -955,6 +975,19 @@ static void on_message(struct link* l, unsigned id, const unsigned char* p, unsi
     case 0x5202:
         manoeuvre(p, n);
         break;
+    case 0xae01: {   /* the iPhone's power update, logged when it changes: some iPhones leave USB 0.1 s after our ae03
+                      * (1000 mA, charging) and whether the charging has a part in that is not known (JayJay #157) */
+        static unsigned char last[64];
+        static unsigned last_n = ~0u;
+        const unsigned k = n < sizeof(last) ? n : sizeof(last);
+        if (k != last_n || memcmp(p, last, k)) {
+            say("%s: <- ae01 power update", l->name);
+            hexdump("power", p, k);
+            memcpy(last, p, k);
+            last_n = k;
+        }
+        break;
+    }
     case 0x5204:
         lane_guidance(p, n);
         break;
@@ -1175,6 +1208,8 @@ static void link_in(struct link* l)
             if ((control & 0x40) && !l->normal && l->synced) {
                 l->normal = 1;
                 say("%s: link up", l->name);
+                cp_step(STEP_IDENTIFY, l->mode == IAP2_WIRED ? "CarPlay: the iPhone is checking the car"
+                                                             : "CarPlay: identification and authentication");
             }
             if (control == 0x40 && pn) {
                 if (seq == ((l->last_rx + 1) & 0xff)) {
@@ -1203,6 +1238,9 @@ int iap2_run(const struct iap2_io* io, const struct iap2_carplay* cp, int mode)
     l->cp = cp;
     l->mode = mode;
     l->name = mode == IAP2_BLUETOOTH ? "iap2-bt" : mode == IAP2_TUNNEL ? "iap2-tunnel" : "iap2";
+    /* the tunnel's comes after the screen: not shown (cp_step). Wired: the text of the stage before it again, which
+     * also takes the "Trust" question off the page once it was answered */
+    cp_step(STEP_LINK, mode == IAP2_WIRED ? "CarPlay: connecting to the iPhone" : "CarPlay: iAP2 link");
     l->sent_seq = l->wire_seq = l->acked = 99;
     l->peer_window = 1;
     l->marker_at = t0;
