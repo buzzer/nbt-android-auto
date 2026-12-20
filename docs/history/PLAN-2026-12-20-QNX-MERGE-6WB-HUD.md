@@ -162,10 +162,57 @@ nbt_knob --trace --filter 82 --seconds 8 \
   --fifo /fs/ram3/nbt-trace-dummy.fifo
 ```
 
-- If this (or a further-adjusted coordinate set within 0x0007) lights the HUD up: capture a drive in this car
-  (6WB cluster + HUD, BMW's own navigation guiding, which is now confirmed to work) with
-  `nbt_knob --trace --filter 82` to find the real function sequence for the HUD part - following the same
-  approach `CLUSTER-HUDTERMINAL.md` already used for the 6WB itself.
+**`0x0007` test: no result either** (draw + `20E` buffer swap 0x08/0x07) - same mirrored-echo pattern, nothing in
+the HUD.
+
+## BMW's own native traffic captured (2026-12-20) - the real sequence, finally
+
+A passive trace while BMW's own navigation was actually drawing (not after, as in the first, mistimed attempt)
+caught the genuine sequence on **82/02**, triggered right after an Android Auto key press:
+```
+204 [0x17][00]                                         hide the master area
+210 [0x1A][empty] [0x1B][empty] [0x1C][empty]          clear street/distance/unit text
+220 0x18 0x19 0x1D 0x1E 0x1F 0x20 0x21 0x22 0x23 0x24   clear every drawing instance
+21D [0x1F] type=03 (filled), 9 points (x~0x2A-0x77, y~0x33-0x6A)   the actual maneuver polygon
+20E [0x1E][0x1D]  /  220 [0x1E]                         swap + clear one buffer pair
+20E [0x20][0x1F]  /  220 [0x20]                         swap the just-drawn 0x1F to the front, clear the back
+204 [0x22][00] / 220 [0x22]   204 [0x21][00] / 220 [0x21]   20E [0x24][0x23] / 220 [0x24]   clear the rest
+204 [0x17][01]                                          show the master area
+C07 [0x17][0x17][01]
+204 [0x17][01]
+```
+**This uses exactly the 6WB's own instance-00 numbering (0x17 master area, 0x1F junction plane, 0x1A-0x1C text,
+0x18/0x19 sign, 0x1D-0x24 double-buffer pairs) - instance 02 is not a separate low-number scheme as guessed
+earlier, it mirrors instance 00's whole addressing convention.** This also explains every earlier miss: we had
+been toggling `0x0001`/`0x0007`, not the real master area `0x17`.
+
+**Replayed this exact sequence ourselves, twice** - first with our own small test square in 0x1F, then with a
+square using BMW's own coordinate range (x 50-90, y 60-100, matching their polygon's actual bounding box) -
+`21D` into 0x1F, `20E` swap 0x20/0x1F, `204` show 0x17. **Both times: structurally accepted (same mirrored echo
+to 2027, our own payload reflected back), nothing visible in the HUD either time.**
+
+## Current status: addressing is very likely right, something else is missing
+
+We now know the real device (82/02), the real master area (0x17) and the real drawing instance (0x1F) - and an
+exact byte-for-byte replay of BMW's own captured sequence still shows nothing. The most likely remaining
+explanation: a sub-instance like `0x1F` may need to be **claimed by a session-establishing call first**
+(one of the still-unmapped function names from the old research: `CreateInstance`, `GetInstanceId`,
+`TerminalInterface`) before a *different* client's writes to it take real effect - the "2027" echo plausibly
+only confirms the message was accepted syntactically, not that a valid rendering session exists for our client.
+BMW's own process likely did this once at NBT boot, outside any capture window we've taken so far.
+
+Two candidate next steps, better suited to a fresh session than more ad-hoc `--send` guesses:
+
+1. **Capture the boot-time handshake.** The project already has `$P/trace-most`, a flag that makes `boot.sh` run
+   a 4-minute `nbt_knob --trace --filter 82` capture from NBT start. A fresh reboot with this flag set would show
+   what BMW's native process sends when it first sets up 82/02 - the one part of the sequence never captured yet.
+2. **Try `C00` (`TerminalInterface`) first**, a still-untested, presumably harmless function, as a possible
+   session/identify step before any draw attempt.
+
+- Once a sub-instance can be made to actually render from an external client: capture a drive in this car (6WB
+  cluster + HUD, BMW's own navigation guiding, confirmed working) with `nbt_knob --trace --filter 82` for the
+  full function sequence including text/lanes/sign - following the same approach `CLUSTER-HUDTERMINAL.md` already
+  used for the 6WB itself.
 
 ## Step 5: implementation
 - A new profile in `cluster_arrows.hpp` / `nbt_cluster.cpp` for "6WB with a HUD" that drives the instances found
