@@ -54,18 +54,34 @@ FBlock 0x82, Instanz 00 (**es gibt auch 82/02, vermutlich HUD**)" - there is als
 HUD. `--f15-hud` was very likely the right layout sent to the wrong instance, not a dead end for this car.
 
 ## Step 4: probe FBlock 0x82 instance 02 directly, then work out the architecture for 6WB + HUD
-- Immediate next test, the same FktIDs probe `nbt_cluster.cpp`'s `detectCluster()` already does for instance 00,
-  but aimed at instance 02:
-  ```sh
-  nbt_knob --send 0101,82,02,000,1,0,1,0,FFFF,
-  ```
-  An answer (an FktIDs list, like instance 00 gives) confirms instance 02 is a real, addressable device - the
-  next step then is trying a `204`/`21D` there, as `CLUSTER-HUDTERMINAL.md` describes for the 6WB itself. No
-  answer means either the instance number is still wrong, or the HUD sits behind a different `dst` than `0101`
-  entirely.
-- If instance 02 does answer: capture a drive in this car (6WB cluster + HUD, BMW's own navigation guiding) with
-  the existing `nbt_knob --trace --filter 82` method, to find the real function sequence for the HUD part -
-  following the same approach `CLUSTER-HUDTERMINAL.md` already used for the 6WB itself.
+
+**Confirmed (2026-12-20): instance 02 answers.** `0101->2067 82/02 fkt=000 op=C tx=0 var=2/0 tag=103 len=41:
+00 32 00 20 22 03 20 62 0e 20 f2 10 21 22 15 21 62 18 21 a2 1b 22 12 26 22 82 29 22 a2 2b 22 c2 47 24 83 00 30
+1c 03 c0 a0` - a real FktIDs reply (`op=C`, structured payload), not a timeout or an error. This is almost
+certainly the HUD's own logical device, separate from the 6WB cluster's instance 00. The exact function-ID
+ranges in that payload are not decoded yet (worth doing before relying on any fkt number, rather than guessing
+from the 12-bit-pair description used for instance 00).
+
+**Tooling lesson, worth keeping in mind for any further ad-hoc probe:** `nbt_knob --send ...` **without** `--trace`
+starts the full service (telephone/Bluetooth/volume/cluster-list routes all run) - it briefly ran a second,
+fully active instance alongside the one `native_service` already supervises, which sent real
+`BTDDisconnectAs`/audio-off commands to the car's Bluetooth module. `--trace` disables exactly those routes
+(`!trace` guards each one in `nbt_knob.cpp`'s `main()`) and is what the project's own boot script already uses
+for passive 0x82 capture - always add it to a manual `--send`, bounded with `--seconds N` so the process exits
+on its own.
+
+Next test, read-only, same pattern as the 6WB's own `204` visibility toggle:
+```sh
+nbt_knob --trace --filter 82 --seconds 8 --send 0101,82,02,204,6,4,1,0,FFFF,000101 --fifo /fs/ram3/nbt-trace-dummy.fifo
+```
+(`204 [inst16=0001][on=01]`, the same "turn a guidance area on" command `CLUSTER-HUDTERMINAL.md` documents for the
+6WB, guessing sub-instance 0x0001 as a first try.) Watch the physical HUD for any reaction (even a blank area
+lighting up counts) and read the reply in the trace output. If nothing lights up, try other small sub-instance
+numbers (0x00, 0x02, 0x03) the same way, or decode the FktIDs payload above properly first.
+
+- If a sub-instance clearly answers and lights the HUD up: capture a drive in this car (6WB cluster + HUD, BMW's
+  own navigation guiding) with `nbt_knob --trace --filter 82` to find the real function sequence for the HUD
+  part - following the same approach `CLUSTER-HUDTERMINAL.md` already used for the 6WB itself.
 
 ## Step 5: implementation
 - A new profile in `cluster_arrows.hpp` / `nbt_cluster.cpp` for "6WB with a HUD" that drives the instances found
