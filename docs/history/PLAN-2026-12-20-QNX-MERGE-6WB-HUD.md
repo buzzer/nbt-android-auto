@@ -11,20 +11,41 @@ as a platform and inspecting the live process/library/PCI state.
 - `docs/CLUSTER-GUIDANCE.md` (upstream) lists the row **"Head-up display with a 6WB" as "Nothing yet"** - exactly
   this car's combination (6WB cluster + a physical HUD) is the open case.
 
-## Step 1: persist this session's QNX findings
+## Step 1: persist this session's QNX findings - done (f9ed71c precursor, see below)
 - New file `docs/history/QNX-PLATFORM-NOTES-2026-12-20.md`: the dual-GPU finding (Intel Tunnel Creek plus a
   discrete nVidia chip on PCI bus 8), `WalServer` as the actual compositor (not Photon), the `NbtAndroidAuto`
   plugin already loaded live in the HMI process, the QNX 6.5 EOL status, and the `pidin`/`pci -v` commands used,
   as a reference for later sessions.
 - A short pointer to it from `docs/DEVELOPMENT.md` or `FORK-CHANGES.md`, wherever it fits best there.
 - Commit separate from the steps below.
+- Also persisted separately, from the same session: the SSH-key/factory-key/read-only-remount finding in
+  `docs/SSH-ACTIVATION.md` (597d134).
 
-## Step 2: merge upstream
+## Step 2: merge upstream - done (425bcf3, pushed to origin/main)
 - `git fetch upstream && git merge upstream/main` on `main`.
-- Run the build/host tests afterwards (`test_cluster_arrows_host`, the CarPlay host tests) before pushing.
-- Push to `origin/main`.
+- Host tests run clean afterwards: `test_cluster_arrows_host` (146689 checks), `test_cluster_detect_host` (44),
+  `test_cluster_text_host` (42) - all passing.
+- Pushed to `origin/main`.
 
-## Step 3: work out the architecture for 6WB + HUD
+## Step 3: a quick test that already exists in the merged code - do this first
+Before any new reverse-engineering: `nbt_cluster.cpp` already has a third, independent layout `kF15Hud` (area
+0x01, arrow 0x04/0x05, street 0x0C, unit 0x0D, distance 0x10, bar 0x13), captured from BMW's own navigation
+drawing into a real head-up display. `docs/CLUSTER-GUIDANCE.md` ties this exact layout to platform group
+**"F15/F11"** - and this car is an F11. Worth trying as-is before building anything new:
+
+```sh
+slay nbt_cluster
+cd /fs/ram3/nbt-aa-native
+LD_LIBRARY_PATH=/opt/sys/lib:/lib:/usr/lib ./nbt_cluster --f15-hud
+```
+Start a CarPlay/Android Auto route (not BMW's own navigation) and watch the physical HUD. Stop with Ctrl-C, then
+relaunch the normal 6WB mode (`./nbt_cluster --6wb &`) or reboot. This mode runs *instead of* the 6WB cluster's
+own turn-by-turn for the duration of the test, not alongside it - confirming or ruling this out is the fastest
+way to scope the real work in steps 4-5.
+
+Record the outcome here once tried: nothing / arrow only / arrow+text, plus the `/fs/ram3/nbt-cluster.log` content.
+
+## Step 4: if step 3 doesn't fully cover it - work out the architecture for 6WB + HUD
 - Check whether the 6WB cluster and the physical HUD run as separate instances on the same MOST device/FBlock
   (0x0101 / 0x82 "HUDTerminal") - the most likely case, following the existing 6WA pattern (buffers 0x07/0x08 for
   the arrow, 0x0C/0x10/0x0D for text) - or on a separate MOST node.
@@ -32,14 +53,14 @@ as a platform and inspecting the live process/library/PCI state.
   `nbt_knob --trace --filter 82` method, to find the real instance IDs and function sequence for the HUD part -
   following the same approach `CLUSTER-HUDTERMINAL.md` already used for the 6WB itself.
 
-## Step 4: implementation
+## Step 5: implementation
 - A new profile in `cluster_arrows.hpp` / `nbt_cluster.cpp` for "6WB with a HUD" that drives the instances found
   above, following the same pattern as `hud-6wa` (configurable scale/centre).
 - Add detection in `cluster_detect.hpp`, or make it an opt-in option file (e.g. `cluster-hud-6wb`), following
   `cluster-6wa` / `cluster-6wb` / `hud-6wa`.
 - Reuse the existing shape/box-fitting code instead of writing new drawing logic.
 
-## Step 5: test and roll out
+## Step 6: test and roll out
 - Bench test first, then a drive in this car.
 - Update `docs/CLUSTER-GUIDANCE.md` (the "Nothing yet" row).
 - Prepare it as a pull request against `valinet/nbt-aacp`, following the pattern of the existing PRs (#10, #53),
