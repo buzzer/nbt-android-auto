@@ -225,6 +225,40 @@ planned next step.
   full function sequence including text/lanes/sign - following the same approach `CLUSTER-HUDTERMINAL.md` already
   used for the 6WB itself.
 
+## Plan change (2026-12-21): no boot capture, adopt upstream's HUD path
+
+**Upstream already draws on the 6WB HUD.** `valinet/nbt-aacp` branch `test/next` has a working 6WB HUD mirror
+(`hud.on`, default line `0101 02 0`), and `ghreyy59` confirmed in discussion #177 that it draws on an F10 and a few F11s
+with no `CreateInstance` or session step - only the client's own registered commands (C04 size probes on 0x17, 0x18,
+0x19, 0x1D, 0x1F, 0x21, 0x23, 0x35; then 204/220 on 0x1F and 0x23, C07 layout, 21B + 21D filled polygons into 0x1F,
+texts with 210; a refused 218 is normal). Reference sizes: 0x17 = 292x185, 0x1F = 176x116, 0x23 = 208x32.
+
+**The boot capture is dropped.** It was already run on 2026-11-08 and held no 82 entries (the flag starts after
+`boot.sh`, too late), and the session theory it served is contradicted by upstream.
+
+**Two differences from our failed tests, to check first:**
+- Transmission type: upstream sends HUD commands with tx 0 and notes the HUD may not answer on tx 4. All our `--send`
+  tests used `6,4` (field order: dst,fblock,inst,fkt,opType,txType,varTag,varVal,hdr,data).
+- HUD power: `C01` of 82/02 carries a status word with bit 0x4000 set when the HUD is switched on by its button
+  (0x5C79 on, 0x1C79 off). The HUD may simply have been off during our tests (unverified).
+
+**New steps:**
+1. Read-only checks in the stationary car, HUD switched on and off by its button:
+   ```sh
+   nbt_knob --trace --filter 82 --seconds 6 --send 0101,82,02,C01,1,0,1,0,FFFF --fifo /fs/ram3/nbt-trace-dummy.fifo
+   nbt_knob --trace --filter 82 --seconds 6 --send 0101,82,02,C04,1,0,1,0,FFFF,001F --fifo /fs/ram3/nbt-trace-dummy.fifo
+   ```
+   (Get = opType 1, tx 0; compare the C04 answers with the reference sizes. If the Get is not answered, retry with the
+   `6,0` variant used by the earlier sweep but tx 0.)
+2. Replay BMW's captured sequence with tx 0 and the HUD on.
+3. Port the HUD parts of `valinet/test/next` `nbt_cluster.cpp` (`hud.on`, size probes, C01 state word, HUD geometry).
+   The remote `valinet` is added locally; our `nbt_cluster.cpp` differs by ~2000 lines, so port selectively and run the
+   host tests (`test_cluster_*_host.cpp`).
+4. Test in the car with a phone route, save logs, compare the `[hud]` size answers with the reference above.
+5. Report back on discussion #177, update PR #235 / issue #234, and update `CLUSTER-GUIDANCE.md` once it works.
+
+Head-unit reset stays ZGW-only; never `/sbin/shutdown`.
+
 ## Step 5: implementation
 - A new profile in `cluster_arrows.hpp` / `nbt_cluster.cpp` for "6WB with a HUD" that drives the instances found
   above, following the same pattern as `hud-6wa` (configurable scale/centre).
