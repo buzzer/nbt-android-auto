@@ -135,23 +135,7 @@ std::vector<uint8_t> forHud(uint16_t fkt, const std::vector<uint8_t>& data) {
     if (fkt != 0x21D || data.size() < 6) return data;
     const unsigned inst = (data[0] << 8) | data[1];
     if (inst != kDraw && inst != kOther) return data;
-    const carrow::Style st = carrow::style6wb();
-    const double bx = st.x1 - st.x0, by = st.y1 - st.y0;
-    int pw = g_hudPlaneW, ph = g_hudPlaneH;
-    if (pw < 40 || ph < 40) { pw = 176; ph = 116; }
-    const double top = ph * 0.28, bw = pw - 10, bh = ph - 5 - top;
-    double sc = bw / bx; if (bh / by < sc) sc = bh / by;
-    const double dx = 5 + (bw - bx * sc) / 2 - st.x0 * sc, dy = top - st.y0 * sc;
-    std::vector<uint8_t> o(data);
-    const size_t n = data[5];
-    for (size_t i = 0; i < n && 6 + i * 4 + 3 < o.size(); ++i) {
-        const size_t at = 6 + i * 4;
-        const int x = (int16_t)((data[at] << 8) | data[at + 1]), y = (int16_t)((data[at + 2] << 8) | data[at + 3]);
-        const int nx = (int)floor(x * sc + dx + 0.5), ny = (int)floor(y * sc + dy + 0.5);
-        o[at] = (uint8_t)((nx >> 8) & 0xff); o[at + 1] = (uint8_t)(nx & 0xff);
-        o[at + 2] = (uint8_t)((ny >> 8) & 0xff); o[at + 3] = (uint8_t)(ny & 0xff);
-    }
-    return o;
+    return carrow::hudFit(data, g_hudPlaneW, g_hudPlaneH);
 }
 void send(uint16_t fkt, const std::vector<uint8_t>& data, uint32_t tx = 4) {
     sendTo(kKombi, 0, fkt, data, tx, true);
@@ -923,7 +907,7 @@ int main(int argc, char** argv) {
     long long lastRefresh = 0;
     while (!g_stop && (!seconds || nowMs() - t0 < seconds * 1000LL)) {
         const long long t = nowMs();
-        if (g_hudDev && t - hudAsked >= 30000) { hudAsked = t; hudGetState(); }   // the HUD button can be pressed any time
+        if (g_hudDev && t - hudAsked >= (g_hudPower == 0 ? 5000 : 30000)) { hudAsked = t; hudGetState(); }   // the HUD button can be pressed any time
         Nav n;
         bool haveNav;
         if (demo) {                                       // keep right onto the motorway, 2 of 4 lanes, counting down
@@ -1076,6 +1060,7 @@ int main(int argc, char** argv) {
                     if (g_hud) { clearInst(k6waHudA); clearInst(k6waHudB); hideHudTexts(); }
                     visible(layout.area, false);
                 } else {
+                    g_hudPower = -1;   // the state word may be stale (button pressed since): the hide always goes to the HUD
                     clearInst(kDraw); text(kStreet, ""); text(kDist, ""); text(kUnit, "");
                     visible(kIconA, false); visible(kIconB, false); clearInst(kLanes); visible(kLanes, false);
                     visible(kBar, false); visible(kArea, false);
@@ -1100,6 +1085,7 @@ int main(int argc, char** argv) {
             if (g_hud) { clearInst(k6waHudA); clearInst(k6waHudB); hideHudTexts(); }
             visible(layout.area, false);
         } else {
+            g_hudPower = -1;   // as in the hide above: also reaches a HUD whose state word is stale
             clearInst(kDraw); text(kStreet, ""); text(kDist, ""); text(kUnit, ""); visible(kIconA, false); visible(kIconB, false);
             clearInst(kLanes); visible(kLanes, false); visible(kBar, false); visible(kArea, false);
         }
