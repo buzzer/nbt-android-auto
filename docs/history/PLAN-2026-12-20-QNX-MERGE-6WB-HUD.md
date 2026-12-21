@@ -271,13 +271,17 @@ Also measured the same day: `C04` ImageGetSize works only as opType 6 with `[ins
 answers `op=F 04 00 00`); sizes 0x17 = 292x185, 0x1F = 176x116, 0x23 = 208x32, identical to the F10 reference in
 discussion #177. Every answer (`op=D`, tx 4) goes to 0x202F, not to our own device.
 
-**tx 0 versus tx 4 is not settled.** The identical sequence sent with tx 4 (all eleven commands acknowledged) was first
-reported as "no arrow" while the sequence was running, and about a minute later as "now I see the arrow" - with the
-arrow still on screen (the hide command went out only after 30 s). Either tx 4 renders late (upstream notes the control
-channel batches tx 4 answers up to 3.3 s late) or the first look missed it. What is established: with the HUD switched
-on (`C01` bit 0x4000), the sequence draws, with tx 0 at least. The earlier failed replays are best explained by the HUD
-being switched off at the time (not queried then) rather than by tx 4; unverified. Upstream sends the HUD's commands on
-tx 0 anyway (lower lag), so the port uses tx 0.
+**tx 4 also draws, about 3 s late (timed run, 2026-12-21 10:53, HUD on, user watching).** Sent with tx 4 the ten
+commands before the last were acknowledged within 4 ms of each other and the final `204 0017 01` 3.1 s after them,
+which is the control channel's batching (upstream: tx 4 answers up to 3.3 s late). With tx 0 the same eleven commands
+were acknowledged one by one every ~0.3 s. The user saw the arrow and reported it "10 s ago" in a message whose exact
+arrival time was not logged, so the delay is only bounded (seconds, not tens of seconds), not measured to the second.
+The earlier "no arrow" report (first tx 4 run, user not yet at the car, then a second run) is explained by looking
+at the wrong moment and by the arrow staying up until the delayed hide command.
+
+Conclusion: the HUD must be switched on (`C01` bit 0x4000); tx 0 is preferable for latency, tx 4 works but batches.
+The earlier failed replays were most likely made with the HUD switched off (not queried then; unverified). The port uses
+tx 0.
 
 ## Step 5: implementation
 - A new profile in `cluster_arrows.hpp` / `nbt_cluster.cpp` for "6WB with a HUD" that drives the instances found
