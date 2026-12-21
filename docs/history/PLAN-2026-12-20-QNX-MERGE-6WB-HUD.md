@@ -271,9 +271,10 @@ Also measured the same day: `C04` ImageGetSize works only as opType 6 with `[ins
 answers `op=F 04 00 00`); sizes 0x17 = 292x185, 0x1F = 176x116, 0x23 = 208x32, identical to the F10 reference in
 discussion #177. Every answer (`op=D`, tx 4) goes to 0x202F, not to our own device.
 
-Not yet separated: whether tx 0 or the HUD being switched on made the difference - the earlier failed tests used tx 4
-and the HUD state was not queried. The same sequence with tx 4 was sent afterwards (all acknowledged); what the HUD
-showed is recorded below once reported.
+**Transmission type is the deciding difference.** The identical sequence sent with tx 4 (all eleven commands
+acknowledged, `op=D`) showed nothing in the HUD (user, at the car, HUD on), twice: the first tx 4 run was not watched
+(user not yet at the car), the repeat was. The earlier failed replays were therefore most likely just tx 4. This
+matches upstream's note that the HUD terminal needs tx 0 (their `sendTo` maps tx 4 to 0 for the HUD).
 
 ## Step 5: implementation
 - A new profile in `cluster_arrows.hpp` / `nbt_cluster.cpp` for "6WB with a HUD" that drives the instances found
