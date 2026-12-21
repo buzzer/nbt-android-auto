@@ -271,10 +271,13 @@ Also measured the same day: `C04` ImageGetSize works only as opType 6 with `[ins
 answers `op=F 04 00 00`); sizes 0x17 = 292x185, 0x1F = 176x116, 0x23 = 208x32, identical to the F10 reference in
 discussion #177. Every answer (`op=D`, tx 4) goes to 0x202F, not to our own device.
 
-**Transmission type is the deciding difference.** The identical sequence sent with tx 4 (all eleven commands
-acknowledged, `op=D`) showed nothing in the HUD (user, at the car, HUD on), twice: the first tx 4 run was not watched
-(user not yet at the car), the repeat was. The earlier failed replays were therefore most likely just tx 4. This
-matches upstream's note that the HUD terminal needs tx 0 (their `sendTo` maps tx 4 to 0 for the HUD).
+**tx 0 versus tx 4 is not settled.** The identical sequence sent with tx 4 (all eleven commands acknowledged) was first
+reported as "no arrow" while the sequence was running, and about a minute later as "now I see the arrow" - with the
+arrow still on screen (the hide command went out only after 30 s). Either tx 4 renders late (upstream notes the control
+channel batches tx 4 answers up to 3.3 s late) or the first look missed it. What is established: with the HUD switched
+on (`C01` bit 0x4000), the sequence draws, with tx 0 at least. The earlier failed replays are best explained by the HUD
+being switched off at the time (not queried then) rather than by tx 4; unverified. Upstream sends the HUD's commands on
+tx 0 anyway (lower lag), so the port uses tx 0.
 
 ## Step 5: implementation
 - A new profile in `cluster_arrows.hpp` / `nbt_cluster.cpp` for "6WB with a HUD" that drives the instances found
