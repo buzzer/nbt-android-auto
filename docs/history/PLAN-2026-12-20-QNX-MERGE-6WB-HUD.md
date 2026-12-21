@@ -259,6 +259,22 @@ texts with 210; a refused 218 is normal). Reference sizes: 0x17 = 292x185, 0x1F 
 
 Head-unit reset stays ZGW-only; never `/sbin/shutdown`.
 
+## Result (2026-12-21): the HUD draws
+
+With the HUD switched on by its button (`C01` of 82/02 answered `7c 78`, bit 0x4000 set) the sequence below produced
+a visible, wide up arrow in the HUD of the F11. All eleven commands were `op=6`, **tx 0**, var 1/0, hdr FFFF, to
+`0101` 82/02, in this order: `204 0017 00`; `220` on 0x18, 0x19, 0x1D, 0x1E, 0x1F, 0x20; `21D` into 0x1F (inst 001F,
+item 0080, type 03 filled, 7 points: (88,10) (130,60) (105,60) (105,105) (71,105) (71,60) (46,60)); `20E 0020 001F`;
+`220 0020`; `204 0017 01`. Hidden again with `204 0017 00`.
+
+Also measured the same day: `C04` ImageGetSize works only as opType 6 with `[inst16][01]` (the plain Get, opType 1,
+answers `op=F 04 00 00`); sizes 0x17 = 292x185, 0x1F = 176x116, 0x23 = 208x32, identical to the F10 reference in
+discussion #177. Every answer (`op=D`, tx 4) goes to 0x202F, not to our own device.
+
+Not yet separated: whether tx 0 or the HUD being switched on made the difference - the earlier failed tests used tx 4
+and the HUD state was not queried. The same sequence with tx 4 was sent afterwards (all acknowledged); what the HUD
+showed is recorded below once reported.
+
 ## Step 5: implementation
 - A new profile in `cluster_arrows.hpp` / `nbt_cluster.cpp` for "6WB with a HUD" that drives the instances found
   above, following the same pattern as `hud-6wa` (configurable scale/centre).
