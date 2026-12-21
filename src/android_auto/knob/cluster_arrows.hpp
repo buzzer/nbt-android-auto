@@ -224,6 +224,29 @@ inline std::vector<Poly> maneuver(int type, bool hasAngle, long long angle, cons
     return place(shapes(type, hasAngle, angle, exits, s), s);
 }
 
+// The HUD copy of a 21D polygon command [inst u16][item u16][type][n][n x (x i16, y i16)]: the 6WB style's box scaled and
+// moved into the lower 72 % of a plane pw x ph (the HUD's 0x1F, 176 x 116 on the F11), centred, 5 px from the sides and
+// the bottom. Other commands and truncated data come back unchanged.
+inline std::vector<unsigned char> hudFit(const std::vector<unsigned char>& data, int pw, int ph) {
+    if (data.size() < 6) return data;
+    if (pw < 40 || ph < 40) { pw = 176; ph = 116; }
+    const Style st = style6wb();
+    const double bx = st.x1 - st.x0, by = st.y1 - st.y0;
+    const double top = ph * 0.28, bw = pw - 10, bh = ph - 5 - top;
+    double sc = bw / bx; if (bh / by < sc) sc = bh / by;
+    const double dx = 5 + (bw - bx * sc) / 2 - st.x0 * sc, dy = top - st.y0 * sc;
+    std::vector<unsigned char> o(data);
+    const size_t n = data[5];
+    for (size_t i = 0; i < n && 6 + i * 4 + 3 < o.size(); ++i) {
+        const size_t at = 6 + i * 4;
+        const int x = (short)((data[at] << 8) | data[at + 1]), y = (short)((data[at + 2] << 8) | data[at + 3]);
+        const int nx = (int)floor(x * sc + dx + 0.5), ny = (int)floor(y * sc + dy + 0.5);
+        o[at] = (unsigned char)((nx >> 8) & 0xff); o[at + 1] = (unsigned char)(nx & 0xff);
+        o[at + 2] = (unsigned char)((ny >> 8) & 0xff); o[at + 3] = (unsigned char)(ny & 0xff);
+    }
+    return o;
+}
+
 // The distance bar next to the arrow (PotentiometerSetValue, 0..255): a countdown to the maneuver. It appears full
 // kBarFrom metres before it and is empty there; further out there is no bar (-1), the number alone says how far.
 // Until 2026-12-14 it ran over the last kilometre: a fifth full at 200 m and all but empty for the whole approach,

@@ -127,6 +127,36 @@ int main() {
         snprintf(what, sizeof(what), "bar at %d m: 0..255 and never less than one metre closer", d);
         check(what, carrow::barValue(d) >= carrow::barValue(d - 1) && carrow::barValue(d) <= 255 && carrow::barValue(d) >= 0);
     }
+    // the HUD copy (hudFit): every point of a 6WB arrow lands inside the HUD plane, in its lower part, centred
+    {
+        const int sizes[3][2] = { { 176, 116 }, { 208, 140 }, { 100, 60 } };
+        for (int s = 0; s < 3; ++s)
+            for (int type = 1; type <= 40; ++type) {
+                const std::vector<carrow::Poly> v = carrow::maneuver(type, false, 0, "", carrow::style6wb());
+                for (size_t i = 0; i < v.size(); ++i) {
+                    std::vector<unsigned char> d;
+                    d.push_back(0); d.push_back(0x1F); d.push_back(0); d.push_back(0x80); d.push_back((unsigned char)v[i].type);
+                    d.push_back((unsigned char)v[i].p.size());
+                    for (size_t k = 0; k < v[i].p.size(); ++k) {
+                        d.push_back((unsigned char)((v[i].p[k].x >> 8) & 0xff)); d.push_back((unsigned char)(v[i].p[k].x & 0xff));
+                        d.push_back((unsigned char)((v[i].p[k].y >> 8) & 0xff)); d.push_back((unsigned char)(v[i].p[k].y & 0xff));
+                    }
+                    const std::vector<unsigned char> o = carrow::hudFit(d, sizes[s][0], sizes[s][1]);
+                    check("hudFit: same length, same header", o.size() == d.size() && o[5] == d[5] && o[4] == d[4] && o[2] == d[2] && o[3] == d[3]);
+                    for (size_t k = 0; k < v[i].p.size(); ++k) {
+                        const int x = (short)((o[6 + k * 4] << 8) | o[7 + k * 4]), y = (short)((o[8 + k * 4] << 8) | o[9 + k * 4]);
+                        snprintf(what, sizeof(what), "hudFit %dx%d type %d: point %d,%d in the plane", sizes[s][0], sizes[s][1], type, x, y);
+                        check(what, x >= 0 && x < sizes[s][0] && y >= (int)(sizes[s][1] * 0.28) - 1 && y < sizes[s][1]);
+                    }
+                }
+            }
+        const std::vector<unsigned char> shortCmd(5, 7);
+        check("hudFit: truncated command unchanged", carrow::hudFit(shortCmd, 176, 116) == shortCmd);
+        std::vector<unsigned char> lie(6, 0); lie[5] = 200;   // n claims more points than the data holds: no read past the end
+        check("hudFit: a lying point count stays inside the data", carrow::hudFit(lie, 176, 116).size() == 6);
+        std::vector<unsigned char> tiny(10, 0); tiny[5] = 1;
+        check("hudFit: an implausible plane falls back to 176 x 116", carrow::hudFit(tiny, 3, 3) == carrow::hudFit(tiny, 176, 116));
+    }
     printf("%d/%d checks passed\n", g_n - g_fail, g_n);
     return g_fail ? 1 : 0;
 }

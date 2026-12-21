@@ -77,6 +77,20 @@ bool g_hud = false;
 double g_hudScale = 0.63, g_hudCx = 60, g_hudCy = 51;
 const double k6waCx = 86, k6waCy = 72;
 bool g_xf = false;                                   // polyline(): map the 6WA cluster geometry onto the HUD surface
+// ---- 6WB head-up display mirror (the 6WB + HUD combination; HUD = terminal 82/02) ----------------------------------
+// The physical HUD is a second logical device, FBlock 0x82 instance 02, that uses the 6WB cluster's own instance numbers
+// (0x17 master area, 0x1F drawing plane, 0x1A-0x1C texts, 0x18/0x19 road signs). Car 2026-12-21 (F11, 6WB + HUD):
+// BMW's captured sequence replayed to 82/02 draws an arrow once the HUD is switched on by its button (state word C01,
+// bit 0x4000; 0x7C78 on) and the commands go out with tx 0 (tx 4 draws too but the channel batches it about 3 s late).
+// With the flag file hud.on in the package folder every command that goes to the cluster is copied to 82/<inst>; the
+// polygons of the drawing planes 0x1F/0x20 are fitted into the HUD's plane (176 x 116, the answer of ImageGetSize 0x1F
+// on this car and on the F10 of discussion 177). Optional first line of hud.on: "<device hex> <instance hex>"
+// (default "0101 02"). Commands to the HUD are not tracked as our own: its results never come back to our device.
+const char* const kHudFlag = "/var/opt/hmi/data/rw/NbtAndroidAutoRT/hud.on";
+uint16_t g_hudDev = 0;                               // 0 = mirror off
+uint8_t g_hudInst = 2;
+volatile int g_hudPlaneW = 176, g_hudPlaneH = 116;  // the HUD's 0x1F plane; until it answers the F11's and the F10's of discussion 177
+volatile int g_hudPower = -1;                        // C01 bit 0x4000: 1 = HUD switched on, 0 = off, -1 = not known yet
 volatile int g_probeFktDone = 0, g_probeFktHasC01 = 0, g_probeC04 = -1, g_probeC04Op = -1;
 volatile long long g_probeC04T = -1;                 // when the C04 answer came (ms), for the log
 uint8_t g_probeFktRaw[64]; size_t g_probeFktLen = 0;   // the FktIDs answer as it came, for the log
@@ -101,17 +115,67 @@ volatile unsigned g_bmwResults = 0;
 
 bool g_probe = false;                                // --bmp: log every HUDTerminal answer
 void put16(std::vector<uint8_t>& b, int v) { b.push_back((uint8_t)((v >> 8) & 0xff)); b.push_back((uint8_t)(v & 0xff)); }
-void send(uint16_t fkt, const std::vector<uint8_t>& data, uint32_t tx = 4) {
+void sendTo(uint16_t dst, uint8_t inst, uint16_t fkt, const std::vector<uint8_t>& data, uint32_t tx, bool track) {
     nbt::most::Msg m;
     m.txType = tx; m.varTag = 1; m.varVal = 0;      // HUDTerminal: transmission type 4, TXControl 0 (as the NBT sets it)
-    m.dst = kKombi; m.src = 0; m.fblock = kFb; m.inst = 0; m.fkt = fkt; m.opType = 6; m.hdrTag = 0xFFFFu;
+    m.dst = dst; m.src = 0; m.fblock = kFb; m.inst = inst; m.fkt = fkt; m.opType = 6; m.hdrTag = 0xFFFFu;
     m.data = data;
-    pthread_mutex_lock(&g_mx);
-    Pending& p = g_pend[g_pendNext++ % 128];
-    p.fkt = fkt; p.inst0 = data.size() > 0 ? data[0] : 0; p.inst1 = data.size() > 1 ? data[1] : 0; p.t = nowMs(); p.used = false;
-    pthread_mutex_unlock(&g_mx);
+    if (track) {
+        pthread_mutex_lock(&g_mx);
+        Pending& p = g_pend[g_pendNext++ % 128];
+        p.fkt = fkt; p.inst0 = data.size() > 0 ? data[0] : 0; p.inst1 = data.size() > 1 ? data[1] : 0; p.t = nowMs(); p.used = false;
+        pthread_mutex_unlock(&g_mx);
+    }
     g_most.send(m);
     usleep(15000);                                   // a few ms between commands, like the NBT's own bursts
+}
+// the HUD copy of an arrow polygon (0x1F/0x20): the 6WB style's box (cluster_arrows.hpp) scaled and moved into the
+// lower 72 % of the HUD's plane, centred
+std::vector<uint8_t> forHud(uint16_t fkt, const std::vector<uint8_t>& data) {
+    if (fkt != 0x21D || data.size() < 6) return data;
+    const unsigned inst = (data[0] << 8) | data[1];
+    if (inst != kDraw && inst != kOther) return data;
+    return carrow::hudFit(data, g_hudPlaneW, g_hudPlaneH);
+}
+void send(uint16_t fkt, const std::vector<uint8_t>& data, uint32_t tx = 4) {
+    sendTo(kKombi, 0, fkt, data, tx, true);
+    if (!g_hudDev || g_hudPower == 0) return;   // off by its button: nothing to draw into
+    // the HUD's road sign areas 0x18/0x19 get no picture here: never shown, or they keep the iDrive navigation's last arrow
+    const unsigned at = data.size() >= 3 ? (data[0] << 8) | data[1] : 0;
+    if (fkt == 0xC05 || (fkt == 0x204 && (at == kIconA || at == kIconB) && data[2])) return;
+    sendTo(g_hudDev, g_hudInst, fkt, forHud(fkt, data), 0, false);   // tx 0: the HUD terminal answers in ~0.3 s, not batched
+}
+void hudConfig() {
+    FILE* f = fopen(kHudFlag, "r");
+    if (!f) return;
+    unsigned dev = kKombi, inst = 2; char line[120] = "";
+    if (fgets(line, sizeof(line), f)) sscanf(line, "%x %x", &dev, &inst);
+    fclose(f);
+    line[strcspn(line, "\r\n")] = 0;
+    if (!dev || dev > 0xFFFF || inst == 0 || inst > 0xFF) { printf("[hud] hud.on ignored: bad line '%s'\n", line); return; }
+    g_hudDev = (uint16_t)dev; g_hudInst = (uint8_t)inst;
+    printf("[hud] mirror ON: commands to 82/%02X at 0x%04X (tx 0)\n", g_hudInst, g_hudDev);
+}
+// a Get to the HUD terminal on tx 0 (C01); ImageGetSize (C04) is a StartResultAck [area][01], like the cluster's
+void hudGetState() {
+    nbt::most::Msg m;
+    m.txType = 0; m.varTag = 1; m.varVal = 0;
+    m.dst = g_hudDev; m.src = 0; m.fblock = kFb; m.inst = g_hudInst; m.fkt = 0xC01; m.opType = 1; m.hdrTag = 0xFFFFu;
+    g_most.send(m);
+    usleep(15000);
+}
+void hudAskSize(unsigned area) {
+    std::vector<uint8_t> b; put16(b, area); b.push_back(1);
+    sendTo(g_hudDev, g_hudInst, 0xC04, b, 0, false);
+}
+// at the start: whether the HUD is switched on, and the size of the guidance areas (logged; 0x1F sets the plane)
+void hudProbe() {
+    if (!g_hudDev) return;
+    hudGetState();
+    hudAskSize(0x17); hudAskSize(0x1F); hudAskSize(0x23);
+    for (int i = 0; i < 25 && g_hudPower < 0 && !g_stop; ++i) usleep(100000);
+    if (g_hudPower == 0) printf("[hud] the HUD is switched off (C01 bit 0x4000 clear): switch it on with its button, nothing is drawn until then\n");
+    else if (g_hudPower < 0) printf("[hud] the HUD's state word did not answer: drawing anyway\n");
 }
 // results of the cluster go to the NBT's own client; we see them on the tap. One that matches none of our commands of
 // the last 8 s = the iDrive navigation draws.
@@ -144,7 +208,20 @@ void onMsg(const nbt::most::View& m, nbt::most::MsgClass cls, void*) {
         for (size_t i = 0; i < m.len && i < 24; ++i) o += snprintf(hex + o, sizeof(hex) - o, "%02X ", m.data[i]);
         printf("[bmp] answer fkt %03X op %X tx %u len %u: %s\n", m.fkt, m.op, m.txType, (unsigned)m.len, hex);
     }
-    if (m.fblock != kFb || m.src != kKombi || m.op != 0xD) return;
+    if (g_hudDev && m.fblock == kFb && m.src == g_hudDev && m.inst == g_hudInst) {
+        if (m.fkt == 0xC01 && m.op == 0xC && m.len >= 2) {          // state word, also the KOMBI's own notifications
+            const int v = (m.data[0] << 8) | m.data[1], on = (v & 0x4000) ? 1 : 0;
+            if (on != g_hudPower) printf("[hud] state word C01 = %04X: HUD %s\n", v, on ? "on" : "off");
+            g_hudPower = on;
+        } else if (m.fkt == 0xC04 && m.op == 0xD && m.len >= 6) {   // ImageGetSize: [area u16][w u16][h u16]
+            const unsigned area = (m.data[0] << 8) | m.data[1], w = (m.data[2] << 8) | m.data[3], h = (m.data[4] << 8) | m.data[5];
+            printf("[hud] area 0x%02X is %u x %u\n", area, w, h);
+            if (area == 0x1F && w >= 40 && h >= 40) { g_hudPlaneW = (int)w; g_hudPlaneH = (int)h; }
+        } else if (m.op == 0xF) {
+            printf("[hud] error from 82/%02X fkt %03X: %02X %02X %02X\n", m.inst, m.fkt, m.len > 0 ? m.data[0] : 0, m.len > 1 ? m.data[1] : 0, m.len > 2 ? m.data[2] : 0);
+        }
+    }
+    if (m.fblock != kFb || m.src != kKombi || m.inst != 0 || m.op != 0xD) return;   // 82/02 (HUD) results are not the iDrive navigation
     const long long t = nowMs();
     bool ours = false;
     pthread_mutex_lock(&g_mx);
@@ -769,6 +846,7 @@ int main(int argc, char** argv) {
     else if (forceCluster == 2) { g_6wa = false; printf("[cluster] forced 6WB\n"); }
     else if (forceCluster == 3) { g_6wa = true; printf("[cluster] forced F15 HUD\n"); }
     else detectCluster();
+    if (!g_6wa) { hudConfig(); hudProbe(); }   // the 6WB HUD mirror (hud.on); a 6WA draws its HUD differently (--6wa-hud)
     const ClusterLayout& layout = forceCluster == 3 ? kF15Hud : k6wa;
     if (forceCluster == 3) g_hud = false;
     if (g_6wa) printf("[cluster] 6WA HUD mirror %s (scale %.2f, centre %.0f,%.0f)\n", g_hud ? "on" : "off", g_hudScale, g_hudCx, g_hudCy);
@@ -825,9 +903,11 @@ int main(int argc, char** argv) {
     // was only sent on a change, so while nothing changed nothing put it back: with the HUD on (hud-6wa), the arrow and
     // the texts go again every k6waRefreshMs, whether or not they changed (double-buffered, no flicker).
     const long long k6waRefreshMs = 5000;
+    long long hudAsked = nowMs();
     long long lastRefresh = 0;
     while (!g_stop && (!seconds || nowMs() - t0 < seconds * 1000LL)) {
         const long long t = nowMs();
+        if (g_hudDev && t - hudAsked >= (g_hudPower == 0 ? 5000 : 30000)) { hudAsked = t; hudGetState(); }   // the HUD button can be pressed any time
         Nav n;
         bool haveNav;
         if (demo) {                                       // keep right onto the motorway, 2 of 4 lanes, counting down
@@ -980,6 +1060,7 @@ int main(int argc, char** argv) {
                     if (g_hud) { clearInst(k6waHudA); clearInst(k6waHudB); hideHudTexts(); }
                     visible(layout.area, false);
                 } else {
+                    g_hudPower = -1;   // the state word may be stale (button pressed since): the hide always goes to the HUD
                     clearInst(kDraw); text(kStreet, ""); text(kDist, ""); text(kUnit, "");
                     visible(kIconA, false); visible(kIconB, false); clearInst(kLanes); visible(kLanes, false);
                     visible(kBar, false); visible(kArea, false);
@@ -1004,6 +1085,7 @@ int main(int argc, char** argv) {
             if (g_hud) { clearInst(k6waHudA); clearInst(k6waHudB); hideHudTexts(); }
             visible(layout.area, false);
         } else {
+            g_hudPower = -1;   // as in the hide above: also reaches a HUD whose state word is stale
             clearInst(kDraw); text(kStreet, ""); text(kDist, ""); text(kUnit, ""); visible(kIconA, false); visible(kIconB, false);
             clearInst(kLanes); visible(kLanes, false); visible(kBar, false); visible(kArea, false);
         }
