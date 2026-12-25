@@ -407,3 +407,11 @@ prompt or via the `NBT_SSH_PASSWORD` environment variable; do not pass it on the
 
 Once root is available: **never run `/sbin/shutdown` on the NBT** — it causes a boot lock that only a battery
 disconnect clears (`AGENTS.md`). Reboot via the ZGW reset (`src/idrive/reboot/README.md`).
+
+## Warning: this project's uninstaller can remove the SSH setup (found 2026-12-25)
+
+This car has `/var/opt/sys/srm.cfg` and `/var/opt/sys/libsrm.so` that are not from the CarPlay project: the config's
+`ToolSpec` loads `libsrm` (very likely the SSH activation; not proven). valinet's release 150 deletes
+`/var/opt/sys/srm.cfg` on **Uninstall**, also after an install without SRM (`aa_svc_do_uninstall` in
+`src/srm/aa_service.h`), and **Install with SRM** overwrites it (noted in valinet's `docs/SRM.md`). On this car use
+neither. A copy of the file's content is in the diagnostic log ZIPs of 2026-12-25.

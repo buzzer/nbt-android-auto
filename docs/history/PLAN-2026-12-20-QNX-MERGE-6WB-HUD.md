@@ -311,3 +311,81 @@ tx 0.
 These three are upstream contributions (the actual, not-yet-working code stays only in this fork's plan/notes
 for now, per the "what doesn't work yet" section). This session's own copy of `CLUSTER-GUIDANCE.md` is not
 edited directly - the PR branch carries that change, kept separate from `main` until it's merged upstream.
+
+## Status and next steps (2026-12-23): test valinet's ready-made build first
+
+**Decision:** test valinet's `next` build in the free slot B before doing any more work on this fork's own `hud.on` port
+(`9ebcd00`, `9b08736`, `5ac69ed`), which has never been built or run in the car. `next` finds the 6WB HUD by itself and
+draws arrow, street, distance, bar and lanes; its docs list F10 and F11 as driven. No merge or QNX build is needed.
+
+**Build:** 135, `96187d78` (branch `next`, 2026-12-22, Actions run `51152746237`), a development build, not a release.
+Builds 136 and 137 list no further 6WB HUD change but touch the loader, boot script and installer (`3e429a15`).
+
+**Done:** installer downloaded, archive checksum verified, not run yet. It is in the Windows `Downloads` folder:
+`NBT-AndroidAuto-Installer-135-96187d78\NBT-AndroidAuto-Installer-135-96187d78.exe`, SHA-256
+`6f1e6cedb3845098d9c6dd910bb6efc866e8aa1e8fdda72f67b1e66061fee249`.
+
+**Car, as last checked on 2026-12-21:** slot A = 2026.12.14 (proven, running), slot B empty, SSH on port 31 with the USB
+stick plugged in.
+
+**Next steps:**
+
+- [ ] Install (parked, charger on, ENET cable and SSH stick in): host `169.254.199.99`, port `31`. Save diagnostic logs
+      first, then choose **slot B**, **Install / Update**, **Reboot head unit** in the installer. Never `/sbin/shutdown`.
+- [ ] Let it run for at least 2 minutes without a manual reset. Settings > System > About must show slot B, `96187d78`.
+- [ ] Parked test: HUD on, BMW navigation off, CarPlay route in Apple Maps or Google Maps (not Waze). Do not create
+      `hud.on`. Take photos and save the logs while the route runs, before any reboot (the cluster log is in RAM only).
+- [ ] If that works, a short drive: a turn, a roundabout, lanes, the end of the route. Save the logs again.
+- [ ] Evaluate `nbt-cluster.log`: `detected 6WB`, `82/02 answers: mirror ON`, `state word C01 ... HUD on`,
+      `HUD plane 0x1F: 176 x 116`, and few or no errors in the `[hud] last minute` lines.
+- [ ] Works: drop the own port and adopt valinet's version, report on discussion #177, update `CLUSTER-GUIDANCE.md`.
+      Does not work: compare the log with the hand-sent sequence of 2026-12-21 above, then report to valinet.
+
+**Way back:** Settings > System > About > **Reboot and use slot A**. Both slots share the loader and the settings, so slot A
+then runs with the newer loader. If iDrive is unusable: a FAT32 stick with `disable_aacp.txt`, then a reset through the
+ZGW (upstream says the stick has not been tried in a car).
+
+**Also open:** PR #235 is reduced to the single F11 line and waits for JayJay's answer (none as of 2026-12-23 18:16 UTC).
+
+### Update 2026-12-25: install release 150 instead of build 135
+
+valinet published release `2026.12.24.150-31509936` (branch `main`); it contains build 135. The checklist above stays
+valid with these differences:
+
+- Installer: Windows `Downloads` folder, `NBT-AndroidAuto-Installer-150-31509936`, SHA-256
+  `387994409ac78028f8202aa4a3d19837cba90d37a0627e0fe2cfc5ab157283e6` (checked against the release's `SHA256SUMS.txt`).
+- About must show slot B, `2026.12.24.150-31509936`.
+- Tick the phone once (hold BACK, OPTION, Settings > Connections), then leave the ignition on for 2 minutes.
+- Leave **Install with SRM** unticked. Do **not** click Uninstall: it removes both slots.
+
+**Installed 2026-12-25:** slot B runs `2026.12.24.150-31509936` and is proven (2 minutes). `nbt-cluster.log`: forced
+6WB, `82/02 answers: mirror ON`, HUD plane 0x1F 176 x 116, one `0C 01` error at the start. No route run yet, so the
+parked HUD test is still open.
+
+## Result (2026-12-25): valinet's release 150 works on this car
+
+Parked route with the HUD on: the guidance shows in the HUD (seen by the owner). `nbt-cluster.log`: `state word C01 =
+7C78: HUD on`, `[cluster] show (6WB navigation active)`, 40 answers and 0 errors from the HUD terminal in that minute.
+Copy of the log: `%USERPROFILE%\Desktop\BMW_NBT\nbt-cluster-hud-test-20261225.log`. A drive (turns, roundabout,
+lanes, end of route) has not been done yet.
+
+**Car now:** slot B = `2026.12.24.150-31509936` (running), slot A = 2026.12.14 (fallback). Files `cluster-6wb` and
+`car-gps-on` are set. 1 GB RAM (`pidin info`, `pidin syspage=asinfo`).
+
+**SSH:** port 31 (`ssh nbt`), key login is refused, root password in `local/password.txt` (not committed).
+
+**QNX 6.5 build inputs** (complete; the checklist passes with Windows Python, not from WSL): `local/hmi-libs/` from the
+car's `/fs/sda0/opt/hmi/lib/`, `local/pem/` from the release payload `payload/slot/`, `C:\QNX650` and its license.
+
+**Do not use** "Uninstall" or "Install with SRM" on this car, see `docs/SSH-ACTIVATION.md`.
+
+**Open:**
+
+- [ ] Test drive, then save the logs.
+- [ ] Car GPS: ticked at 09:14 after the last boot (08:57), so not active yet. After a head-unit reboot check
+      `/fs/ram3/nbt-aa-location-status`; dead reckoning needs a drive to learn, a real tunnel is untested upstream too.
+- [ ] Decide whether to drop this fork's own `hud.on` port and merge valinet's version.
+- [x] Upstream, posted 2026-12-25: uninstall deletes a foreign `srm.cfg`
+      ([valinet#294](https://github.com/valinet/nbt-aacp/discussions/294)), compatibility report
+      ([valinet#295](https://github.com/valinet/nbt-aacp/discussions/295)). PR JayJay3071/nbt-android-auto#235 is still
+      open.

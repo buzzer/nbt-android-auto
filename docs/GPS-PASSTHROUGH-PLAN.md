@@ -2,7 +2,9 @@
 
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 
-Status: **plan only, nothing implemented** (analysis of 2026-12-21).
+Status: **superseded** (2026-12-25): valinet's release 2026.12.24.150 already has this (menu Navigation > "Offer
+CarPlay / Android Auto data from vehicle's GPS", docs/CARPLAY.md there), including dead reckoning. The analysis
+below (2026-12-21) describes this fork's tree; nothing of it was implemented here.
 
 Goal: pass the position of the NBT (the GNSS receiver behind the BMW antenna, possibly with dead reckoning) to the
 iPhone as NMEA sentences in iAP2 `LocationInformation`, so CarPlay navigation positions better in tunnels and with a
