@@ -382,8 +382,11 @@ car's `/fs/sda0/opt/hmi/lib/`, `local/pem/` from the release payload `payload/sl
 **Open:**
 
 - [ ] Test drive, then save the logs.
-- [ ] Car GPS: ticked at 09:14 after the last boot (08:57), so not active yet. After a head-unit reboot check
-      `/fs/ram3/nbt-aa-location-status`; dead reckoning needs a drive to learn, a real tunnel is untested upstream too.
+- [x] Car GPS active after the reboot (2026-12-25 09:20): GPS, speed, gear, yaw rate and wheel counters (front and
+      rear) are there; the iPhone asked for the position and gets GGA, RMC, PASCD and PAGCD. `dr: calibrating 0%`.
+- [ ] Dead reckoning: check the learning after a drive (menu Advanced > "Dead reckoning" or
+      `/fs/ram3/nbt-aa-location-status`).
+- [x] Test phone: iPhone 12 Pro (latest iOS), Google Maps, USB cable; added to valinet#295.
 - [ ] Decide whether to drop this fork's own `hud.on` port and merge valinet's version.
 - [x] Upstream, posted 2026-12-25: uninstall deletes a foreign `srm.cfg`
       ([valinet#294](https://github.com/valinet/nbt-aacp/discussions/294)), compatibility report
